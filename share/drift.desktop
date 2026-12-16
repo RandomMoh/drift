@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Drift
+Name[da]=Drift
+GenericName=File Manager
+Comment=Browse, open and organize your files and drives
+Comment[da]=Gennemse, åbn og organisér dine filer og drev
+Exec=drift %U
+Icon=drift
+Terminal=false
+Categories=Utility;System;FileTools;FileManager;
+MimeType=inode/directory;
+Keywords=files;folders;explorer;drives;
+StartupWMClass=drift

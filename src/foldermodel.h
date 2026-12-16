@@ -1,0 +1,126 @@
+#pragma once
+
+#include <QAbstractListModel>
+#include <QCollator>
+#include <QDateTime>
+#include <QFileSystemWatcher>
+#include <QFutureWatcher>
+#include <QSet>
+#include <QTimer>
+
+struct Entry {
+    QString name, path, kind, typeText;
+    bool isDir = false, isLink = false, hidden = false;
+    qint64 size = 0;
+    QDateTime modified;
+};
+
+struct ReadResult {
+    QList<Entry> entries;
+    QString error;
+};
+
+// The rows of one folder: read off the GUI thread, kept sorted and filtered,
+// with the selection held here so every view and every action agrees on it.
+class FolderModel : public QAbstractListModel {
+    Q_OBJECT
+    Q_PROPERTY(QString path READ path NOTIFY pathChanged)
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
+    Q_PROPERTY(qint64 selectedBytes READ selectedBytes NOTIFY selectionChanged)
+    Q_PROPERTY(int currentRow READ currentRow NOTIFY currentChanged)
+    Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(int sortColumn READ sortColumn NOTIFY sortChanged)
+    Q_PROPERTY(bool sortDescending READ sortDescending NOTIFY sortChanged)
+    Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
+    Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
+
+public:
+    enum Roles {
+        NameRole = Qt::UserRole + 1,
+        PathRole,
+        IsDirRole,
+        IsLinkRole,
+        SizeRole,
+        SizeTextRole,
+        ModifiedTextRole,
+        TypeTextRole,
+        KindRole,
+        SelectedRole,
+        HiddenRole,
+    };
+    enum Column { Name, Modified, Size, Type };
+    Q_ENUM(Column)
+
+    explicit FolderModel(QObject *parent = nullptr);
+
+    int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : m_rows.size(); }
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    QString path() const { return m_path; }
+    int count() const { return m_rows.size(); }
+    int selectedCount() const { return m_selected.size(); }
+    qint64 selectedBytes() const;
+    int currentRow() const { return indexOfPath(m_currentPath); }
+    bool loading() const { return m_loading; }
+    QString error() const { return m_error; }
+    int sortColumn() const { return m_sortColumn; }
+    bool sortDescending() const { return m_descending; }
+    bool showHidden() const { return m_showHidden; }
+    void setShowHidden(bool show);
+    QString filter() const { return m_filter; }
+    void setFilter(const QString &filter);
+
+    Entry entryAt(int row) const { return m_rows.value(row); }
+    Q_INVOKABLE int indexOfPath(const QString &path) const;
+    Q_INVOKABLE QStringList selectedPaths() const;
+    Q_INVOKABLE QString entryName(int row) const { return m_rows.value(row).name; }
+    Q_INVOKABLE bool entryIsDir(int row) const { return m_rows.value(row).isDir; }
+
+    Q_INVOKABLE void load(const QString &path);
+    Q_INVOKABLE void reload();
+    Q_INVOKABLE void sortBy(int column);
+    void setSort(int column, bool descending);
+
+    // modifiers: 0 replaces the selection, 1 toggles the row, 2 extends from the anchor.
+    Q_INVOKABLE void select(int row, int modifiers);
+    Q_INVOKABLE void step(int delta, bool extend);
+    Q_INVOKABLE void selectEdge(bool last, bool extend);
+    Q_INVOKABLE void selectAll();
+    Q_INVOKABLE void clearSelection();
+    void selectPaths(const QStringList &paths);
+    // Selects these once the next read has put them in the list (a new folder, a paste).
+    void selectAfterLoad(const QStringList &paths) { m_pendingSelect = paths; }
+
+signals:
+    void pathChanged();
+    void countChanged();
+    void selectionChanged();
+    void currentChanged();
+    void loadingChanged();
+    void errorChanged();
+    void sortChanged();
+    void showHiddenChanged();
+    void filterChanged();
+
+private:
+    void startRead();
+    void finishRead();
+    void rebuild();
+    void applySelection(const QSet<QString> &next);
+    void setCurrent(const QString &path);
+
+    QString m_path;
+    QList<Entry> m_all, m_rows;
+    QSet<QString> m_selected;
+    QString m_currentPath, m_anchorPath, m_filter, m_error;
+    QStringList m_pendingSelect;
+    int m_sortColumn = Name;
+    bool m_descending = false, m_showHidden = false, m_loading = false;
+    QCollator m_collator;
+    QFileSystemWatcher m_watcher;
+    QTimer m_refresh;
+    QFutureWatcher<ReadResult> m_reader;
+};

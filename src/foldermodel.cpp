@@ -1,0 +1,368 @@
+#include "foldermodel.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QLocale>
+#include <QMimeDatabase>
+#include <QRegularExpression>
+#include <QtConcurrent>
+#include <algorithm>
+
+namespace {
+
+// What a file looks like in the window: the icon and the grouping follow it.
+QString kindFor(const QMimeType &mime) {
+    const QString name = mime.name();
+    if (name.startsWith("image/"))
+        return "image";
+    if (name.startsWith("audio/"))
+        return "audio";
+    if (name.startsWith("video/"))
+        return "video";
+    static const QRegularExpression archive("^application/.*(zip|tar|rar|7z|xz|bzip|zstd|compress)");
+    if (archive.match(name).hasMatch())
+        return "archive";
+    if (mime.inherits("text/plain") || name == "application/pdf" || name.startsWith("application/vnd.oasis")
+        || name.startsWith("application/vnd.openxmlformats") || name == "application/msword")
+        return "text";
+    return "file";
+}
+
+ReadResult readDirectory(const QString &path) {
+    ReadResult result;
+    const QFileInfo folder(path);
+    if (!folder.isDir()) {
+        result.error = QObject::tr("This folder doesn't exist.");
+        return result;
+    }
+    if (!folder.isReadable() || !folder.isExecutable()) {
+        result.error = QObject::tr("You don't have permission to open this folder.");
+        return result;
+    }
+    QMimeDatabase mimes;
+    const auto infos = QDir(path).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    result.entries.reserve(infos.size());
+    for (const QFileInfo &info : infos) {
+        Entry entry;
+        entry.name = info.fileName();
+        entry.path = info.filePath();
+        entry.isDir = info.isDir();
+        entry.isLink = info.isSymLink();
+        entry.hidden = entry.name.startsWith('.') || info.isHidden();
+        entry.modified = info.lastModified();
+        if (entry.isDir) {
+            entry.kind = "folder";
+            entry.typeText = QObject::tr("Folder");
+        } else {
+            entry.size = info.size();
+            const QMimeType mime = mimes.mimeTypeForFile(info, QMimeDatabase::MatchExtension);
+            entry.kind = kindFor(mime);
+            entry.typeText = mime.comment();
+        }
+        result.entries << entry;
+    }
+    return result;
+}
+
+} // namespace
+
+FolderModel::FolderModel(QObject *parent) : QAbstractListModel(parent) {
+    m_collator.setNumericMode(true);
+    m_collator.setCaseSensitivity(Qt::CaseInsensitive);
+
+    // A change on disk reads the folder again once it has settled.
+    m_refresh.setSingleShot(true);
+    m_refresh.setInterval(200);
+    connect(&m_refresh, &QTimer::timeout, this, &FolderModel::reload);
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_refresh.start(); });
+    connect(&m_reader, &QFutureWatcherBase::finished, this, &FolderModel::finishRead);
+}
+
+QHash<int, QByteArray> FolderModel::roleNames() const {
+    return {{NameRole, "name"},
+            {PathRole, "path"},
+            {IsDirRole, "isDir"},
+            {IsLinkRole, "isLink"},
+            {SizeRole, "size"},
+            {SizeTextRole, "sizeText"},
+            {ModifiedTextRole, "modifiedText"},
+            {TypeTextRole, "typeText"},
+            {KindRole, "kind"},
+            {SelectedRole, "selected"},
+            {HiddenRole, "hidden"}};
+}
+
+QVariant FolderModel::data(const QModelIndex &index, int role) const {
+    if (!index.isValid() || index.row() >= m_rows.size())
+        return {};
+    const Entry &e = m_rows.at(index.row());
+    switch (role) {
+    case NameRole: return e.name;
+    case PathRole: return e.path;
+    case IsDirRole: return e.isDir;
+    case IsLinkRole: return e.isLink;
+    case SizeRole: return e.size;
+    case SizeTextRole:
+        return e.isDir ? QString() : QLocale().formattedDataSize(e.size, 1, QLocale::DataSizeSIFormat);
+    case ModifiedTextRole: return QLocale().toString(e.modified, QLocale::ShortFormat);
+    case TypeTextRole: return e.typeText;
+    case KindRole: return e.kind;
+    case SelectedRole: return m_selected.contains(e.path);
+    case HiddenRole: return e.hidden;
+    }
+    return {};
+}
+
+qint64 FolderModel::selectedBytes() const {
+    qint64 total = 0;
+    for (const Entry &e : m_rows)
+        if (!e.isDir && m_selected.contains(e.path))
+            total += e.size;
+    return total;
+}
+
+int FolderModel::indexOfPath(const QString &path) const {
+    if (path.isEmpty())
+        return -1;
+    for (int i = 0; i < m_rows.size(); ++i)
+        if (m_rows.at(i).path == path)
+            return i;
+    return -1;
+}
+
+QStringList FolderModel::selectedPaths() const {
+    QStringList paths;
+    for (const Entry &e : m_rows)
+        if (m_selected.contains(e.path))
+            paths << e.path;
+    return paths;
+}
+
+void FolderModel::load(const QString &path) {
+    const QString clean = QDir::cleanPath(path);
+    if (clean != m_path) {
+        if (!m_watcher.directories().isEmpty())
+            m_watcher.removePaths(m_watcher.directories());
+        m_path = clean;
+        // The old folder's rows must not show while the new one is read.
+        beginResetModel();
+        m_all.clear();
+        m_rows.clear();
+        endResetModel();
+        m_selected.clear();
+        m_currentPath.clear();
+        m_anchorPath.clear();
+        m_error.clear();
+        emit pathChanged();
+        emit countChanged();
+        emit selectionChanged();
+        emit currentChanged();
+        emit errorChanged();
+    }
+    startRead();
+}
+
+void FolderModel::reload() {
+    startRead();
+}
+
+void FolderModel::startRead() {
+    if (!m_watcher.directories().contains(m_path))
+        m_watcher.addPath(m_path);
+    if (!m_loading) {
+        m_loading = true;
+        emit loadingChanged();
+    }
+    m_reader.setFuture(QtConcurrent::run(readDirectory, m_path));
+}
+
+void FolderModel::finishRead() {
+    const ReadResult result = m_reader.result();
+    m_all = result.entries;
+    if (m_error != result.error) {
+        m_error = result.error;
+        emit errorChanged();
+    }
+    rebuild();
+    if (!m_pendingSelect.isEmpty()) {
+        selectPaths(m_pendingSelect);
+        m_pendingSelect.clear();
+    }
+    m_loading = false;
+    emit loadingChanged();
+}
+
+void FolderModel::rebuild() {
+    const QString needle = m_filter.trimmed();
+    QList<Entry> rows;
+    for (const Entry &e : std::as_const(m_all)) {
+        if (e.hidden && !m_showHidden)
+            continue;
+        if (!needle.isEmpty() && !e.name.contains(needle, Qt::CaseInsensitive))
+            continue;
+        rows << e;
+    }
+
+    // Folders stay first however the rest is ordered; ties fall back to the name.
+    std::stable_sort(rows.begin(), rows.end(), [this](const Entry &a, const Entry &b) {
+        if (a.isDir != b.isDir)
+            return a.isDir;
+        int c = 0;
+        switch (m_sortColumn) {
+        case Modified: c = a.modified < b.modified ? -1 : (a.modified > b.modified ? 1 : 0); break;
+        case Size: c = a.size < b.size ? -1 : (a.size > b.size ? 1 : 0); break;
+        case Type: c = m_collator.compare(a.typeText, b.typeText); break;
+        default: c = m_collator.compare(a.name, b.name); break;
+        }
+        if (c == 0)
+            return m_collator.compare(a.name, b.name) < 0;
+        return m_descending ? c > 0 : c < 0;
+    });
+
+    bool samePaths = rows.size() == m_rows.size();
+    for (int i = 0; samePaths && i < rows.size(); ++i)
+        samePaths = rows.at(i).path == m_rows.at(i).path;
+    const int before = m_rows.size();
+    if (samePaths) {
+        // Nothing came or went: update in place, so a view keeps its scroll position.
+        m_rows = rows;
+        if (!rows.isEmpty())
+            emit dataChanged(index(0), index(rows.size() - 1));
+    } else {
+        beginResetModel();
+        m_rows = rows;
+        endResetModel();
+    }
+    if (before != m_rows.size())
+        emit countChanged();
+
+    // Only what is still listed stays selected.
+    QSet<QString> kept;
+    for (const Entry &e : std::as_const(m_rows))
+        if (m_selected.contains(e.path))
+            kept << e.path;
+    if (kept != m_selected) {
+        m_selected = kept;
+        emit selectionChanged();
+    }
+    emit currentChanged();
+}
+
+void FolderModel::sortBy(int column) {
+    if (column == m_sortColumn)
+        m_descending = !m_descending;
+    else {
+        m_sortColumn = column;
+        // Newest and biggest first is what a person usually wants.
+        m_descending = column == Modified || column == Size;
+    }
+    rebuild();
+    emit sortChanged();
+}
+
+void FolderModel::setSort(int column, bool descending) {
+    if (column < Name || column > Type || (column == m_sortColumn && descending == m_descending))
+        return;
+    m_sortColumn = column;
+    m_descending = descending;
+    rebuild();
+    emit sortChanged();
+}
+
+void FolderModel::setShowHidden(bool show) {
+    if (show == m_showHidden)
+        return;
+    m_showHidden = show;
+    rebuild();
+    emit showHiddenChanged();
+}
+
+void FolderModel::setFilter(const QString &filter) {
+    if (filter == m_filter)
+        return;
+    m_filter = filter;
+    rebuild();
+    emit filterChanged();
+}
+
+void FolderModel::applySelection(const QSet<QString> &next) {
+    if (next == m_selected)
+        return;
+    const QSet<QString> before = m_selected;
+    m_selected = next;
+    for (int i = 0; i < m_rows.size(); ++i) {
+        const QString &p = m_rows.at(i).path;
+        if (before.contains(p) != next.contains(p))
+            emit dataChanged(index(i), index(i), {SelectedRole});
+    }
+    emit selectionChanged();
+}
+
+void FolderModel::setCurrent(const QString &path) {
+    if (path == m_currentPath)
+        return;
+    m_currentPath = path;
+    emit currentChanged();
+}
+
+void FolderModel::select(int row, int modifiers) {
+    if (row < 0 || row >= m_rows.size())
+        return;
+    const QString path = m_rows.at(row).path;
+    QSet<QString> next = m_selected;
+    const int anchor = indexOfPath(m_anchorPath);
+    if (modifiers == 1) {
+        if (!next.remove(path))
+            next.insert(path);
+        m_anchorPath = path;
+    } else if (modifiers == 2 && anchor >= 0) {
+        next.clear();
+        for (int i = std::min(anchor, row); i <= std::max(anchor, row); ++i)
+            next.insert(m_rows.at(i).path);
+    } else {
+        next = {path};
+        m_anchorPath = path;
+    }
+    applySelection(next);
+    setCurrent(path);
+}
+
+void FolderModel::step(int delta, bool extend) {
+    if (m_rows.isEmpty())
+        return;
+    const int current = currentRow();
+    const int target = current < 0 ? (delta > 0 ? 0 : m_rows.size() - 1)
+                                   : std::clamp(current + delta, 0, int(m_rows.size()) - 1);
+    select(target, extend ? 2 : 0);
+}
+
+void FolderModel::selectEdge(bool last, bool extend) {
+    if (!m_rows.isEmpty())
+        select(last ? m_rows.size() - 1 : 0, extend ? 2 : 0);
+}
+
+void FolderModel::selectAll() {
+    QSet<QString> all;
+    for (const Entry &e : std::as_const(m_rows))
+        all.insert(e.path);
+    applySelection(all);
+}
+
+void FolderModel::clearSelection() {
+    applySelection({});
+    // Letting go starts the keyboard over from the top.
+    m_anchorPath.clear();
+    setCurrent({});
+}
+
+void FolderModel::selectPaths(const QStringList &paths) {
+    QSet<QString> next;
+    for (const QString &p : paths)
+        if (indexOfPath(p) >= 0)
+            next.insert(p);
+    applySelection(next);
+    if (!paths.isEmpty() && indexOfPath(paths.first()) >= 0) {
+        m_anchorPath = paths.first();
+        setCurrent(paths.first());
+    }
+}
