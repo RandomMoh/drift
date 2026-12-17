@@ -91,6 +91,13 @@ public:
     Q_INVOKABLE void selectAll();
     Q_INVOKABLE void clearSelection();
     void selectPaths(const QStringList &paths);
+
+    // Typing a name selects the first row that starts with what was typed;
+    // the letters are forgotten after a moment.
+    Q_INVOKABLE void typeAhead(const QString &text);
+    // Dragging a box over the rows: begin once, then give the rows under it each time it moves.
+    Q_INVOKABLE void beginRubberBand(bool additive);
+    Q_INVOKABLE void setRubberBand(const QVariantList &rows);
     // Selects these once the next read has put them in the list (a new folder, a paste).
     void selectAfterLoad(const QStringList &paths) { m_pendingSelect = paths; }
 
@@ -109,6 +116,7 @@ private:
     void startRead();
     void finishRead();
     void rebuild();
+    void applyRows(const QList<Entry> &rows);
     void applySelection(const QSet<QString> &next);
     void setCurrent(const QString &path);
 
@@ -121,6 +129,8 @@ private:
     bool m_descending = false, m_showHidden = false, m_loading = false;
     QCollator m_collator;
     QFileSystemWatcher m_watcher;
-    QTimer m_refresh;
+    QTimer m_refresh, m_typedReset;
+    QString m_typed;
+    QSet<QString> m_rubberBase;
     QFutureWatcher<ReadResult> m_reader;
 };

@@ -13,6 +13,10 @@ A point-and-click file manager for Omarchy. A sidebar with your folders and driv
 drift [folder]
 ```
 
+## Feel
+
+Rows arrive one after another when a folder opens, and a folder you enter slides in from the side. Files that appear or disappear on disk animate where they happen instead of the list jumping. The mouse wheel glides, the sidebar highlight slides to the place you are in, and menus and dialogs ease in. Drag a box over empty space to select (hold Ctrl to add to the selection), or just start typing a name to jump to it.
+
 ## Keys
 
 | Key | Does |
@@ -43,6 +47,6 @@ C++ and Qt Quick, like Omarchy's own apps. `src/foldermodel.*` reads a folder of
 
 ## Not yet
 
-Drag and drop between folders, a rubber-band selection, "Open with…", restoring from the trash, and tabs.
+Drag and drop between folders, "Open with…", restoring from the trash, and tabs.
 
 MIT licensed.

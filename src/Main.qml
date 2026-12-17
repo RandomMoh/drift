@@ -189,6 +189,43 @@ ApplicationWindow {
                     height: 1
                     color: theme.line
                 }
+
+                // Work that takes a moment (a big folder, a copy) shows as a
+                // light running along the toolbar's edge; quick work shows nothing.
+                Item {
+                    id: progress
+                    objectName: "progress"
+                    readonly property bool working: backend.busy || win.folder.loading
+                    property bool shown: false
+                    onWorkingChanged: {
+                        if (working)
+                            delay.restart()
+                        else {
+                            delay.stop()
+                            shown = false
+                        }
+                    }
+                    Timer { id: delay; interval: 220; onTriggered: progress.shown = progress.working }
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    height: 2
+                    clip: true
+                    opacity: shown ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: 200 } }
+                    Rectangle {
+                        id: runner
+                        height: parent.height
+                        width: parent.width * 0.28
+                        radius: 1
+                        color: theme.accent
+                        SequentialAnimation on x {
+                            running: progress.visible
+                            loops: Animation.Infinite
+                            NumberAnimation { from: -runner.width; to: progress.width; duration: 1100; easing.type: Easing.InOutSine }
+                        }
+                    }
+                }
             }
 
             RowLayout {
@@ -221,23 +258,27 @@ ApplicationWindow {
                     Component { id: listView; FileList { onMenuRequested: row => win.showMenu(row) } }
                     Component { id: gridView; FileGrid { onMenuRequested: row => win.showMenu(row) } }
 
-                    // A new folder fades in rather than snapping.
-                    NumberAnimation {
-                        id: fadeIn
-                        target: viewLoader
-                        property: "opacity"
-                        from: 0
-                        to: 1
-                        duration: 160
-                        easing.type: Easing.OutCubic
-                    }
-                    Connections {
-                        target: win.folder
-                        function onPathChanged() { fadeIn.restart() }
+                    // Going into a folder slides the new one in from the right, coming
+                    // back out brings it in from the left.
+                    property int depth: 0
+                    transform: Translate { id: shift }
+                    ParallelAnimation {
+                        id: slideIn
+                        property real distance: 0
+                        NumberAnimation { target: shift; property: "x"; from: slideIn.distance; to: 0; duration: 300; easing.type: Easing.OutCubic }
+                        NumberAnimation { target: viewLoader; property: "opacity"; from: 0; to: 1; duration: 240; easing.type: Easing.OutCubic }
                     }
                     Connections {
                         target: backend
-                        function onPathChanged() { filterField.text = ""; win.focusFiles() }
+                        function onPathChanged() {
+                            const depth = backend.path === "/" ? 0 : backend.path.split("/").length - 1
+                            const forward = depth >= contentArea.depth
+                            contentArea.depth = depth
+                            slideIn.distance = (forward ? 1 : -1) * (win.rightToLeft ? -1 : 1) * 36
+                            slideIn.restart()
+                            filterField.text = ""
+                            win.focusFiles()
+                        }
                     }
 
                     // An empty folder, a failed one and an empty filter say so.
@@ -248,9 +289,16 @@ ApplicationWindow {
                                ? (win.folder.filter !== "" ? qsTr("Nothing matches that filter.") : qsTr("This folder is empty."))
                                : "")
                         objectName: "message"
+                        // What is said stays through the fade-out.
+                        property string shown
+                        onTextChanged: if (text !== "") shown = text
                         anchors.centerIn: parent
+                        anchors.verticalCenterOffset: text !== "" ? 0 : 10
                         spacing: 12
-                        visible: text !== ""
+                        opacity: text !== "" ? 1 : 0
+                        visible: opacity > 0
+                        Behavior on opacity { NumberAnimation { duration: 220 } }
+                        Behavior on anchors.verticalCenterOffset { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
                         Glyph {
                             Layout.alignment: Qt.AlignHCenter
                             Layout.preferredWidth: 44
@@ -261,7 +309,7 @@ ApplicationWindow {
                         }
                         Label {
                             Layout.alignment: Qt.AlignHCenter
-                            text: message.text
+                            text: message.shown
                             color: theme.dim
                             font.pixelSize: 15
                         }
@@ -321,6 +369,10 @@ ApplicationWindow {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 52
+            transform: Translate {
+                y: backend.notice !== "" ? 0 : 16
+                Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
+            }
             width: Math.min(toastText.implicitWidth + 40, parent.width - 48)
             height: toastText.implicitHeight + 24
             radius: Math.min(8, theme.radius)
@@ -346,6 +398,13 @@ ApplicationWindow {
 
     component DriftMenu: Menu {
         Material.roundedScale: theme.radius
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 130 }
+                NumberAnimation { property: "scale"; from: 0.95; to: 1; duration: 180; easing.type: Easing.OutCubic }
+            }
+        }
+        exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 100 } }
         background: Rectangle {
             implicitWidth: 240
             color: theme.surface
@@ -446,6 +505,18 @@ ApplicationWindow {
         padding: 24
         title: qsTr("Delete permanently?")
         Material.roundedScale: theme.radius
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 160 }
+                NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 240; easing.type: Easing.OutBack }
+            }
+        }
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; to: 0; duration: 120 }
+                NumberAnimation { property: "scale"; to: 0.97; duration: 120 }
+            }
+        }
         background: Rectangle {
             color: theme.surface
             border.color: theme.line
@@ -492,6 +563,18 @@ ApplicationWindow {
         focus: true
         padding: 28
         Material.roundedScale: theme.radius
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 160 }
+                NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 240; easing.type: Easing.OutBack }
+            }
+        }
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; to: 0; duration: 120 }
+                NumberAnimation { property: "scale"; to: 0.97; duration: 120 }
+            }
+        }
         background: Rectangle {
             color: theme.surface
             border.color: theme.line

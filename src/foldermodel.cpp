@@ -74,6 +74,9 @@ FolderModel::FolderModel(QObject *parent) : QAbstractListModel(parent) {
     m_refresh.setSingleShot(true);
     m_refresh.setInterval(200);
     connect(&m_refresh, &QTimer::timeout, this, &FolderModel::reload);
+    m_typedReset.setSingleShot(true);
+    m_typedReset.setInterval(900);
+    connect(&m_typedReset, &QTimer::timeout, this, [this] { m_typed.clear(); });
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_refresh.start(); });
     connect(&m_reader, &QFutureWatcherBase::finished, this, &FolderModel::finishRead);
 }
@@ -219,20 +222,8 @@ void FolderModel::rebuild() {
         return m_descending ? c > 0 : c < 0;
     });
 
-    bool samePaths = rows.size() == m_rows.size();
-    for (int i = 0; samePaths && i < rows.size(); ++i)
-        samePaths = rows.at(i).path == m_rows.at(i).path;
     const int before = m_rows.size();
-    if (samePaths) {
-        // Nothing came or went: update in place, so a view keeps its scroll position.
-        m_rows = rows;
-        if (!rows.isEmpty())
-            emit dataChanged(index(0), index(rows.size() - 1));
-    } else {
-        beginResetModel();
-        m_rows = rows;
-        endResetModel();
-    }
+    applyRows(rows);
     if (before != m_rows.size())
         emit countChanged();
 
@@ -246,6 +237,53 @@ void FolderModel::rebuild() {
         emit selectionChanged();
     }
     emit currentChanged();
+}
+
+// Brings the rows to `rows` the way a person would see it happen: the ones
+// that went are removed and the new ones inserted, so a view can animate each
+// change. Only when the order itself changed (a new sort) is everything redone.
+void FolderModel::applyRows(const QList<Entry> &rows) {
+    QHash<QString, int> position;
+    for (int i = 0; i < rows.size(); ++i)
+        position.insert(rows.at(i).path, i);
+
+    int last = -1;
+    bool sameOrder = true;
+    for (const Entry &old : std::as_const(m_rows)) {
+        const auto it = position.constFind(old.path);
+        if (it == position.constEnd())
+            continue;
+        if (it.value() < last) {
+            sameOrder = false;
+            break;
+        }
+        last = it.value();
+    }
+    if (!sameOrder) {
+        beginResetModel();
+        m_rows = rows;
+        endResetModel();
+        return;
+    }
+
+    for (int i = m_rows.size() - 1; i >= 0; --i) {
+        if (position.contains(m_rows.at(i).path))
+            continue;
+        beginRemoveRows({}, i, i);
+        m_rows.removeAt(i);
+        endRemoveRows();
+    }
+    for (int i = 0; i < rows.size(); ++i) {
+        if (i < m_rows.size() && m_rows.at(i).path == rows.at(i).path) {
+            m_rows[i] = rows.at(i);
+            continue;
+        }
+        beginInsertRows({}, i, i);
+        m_rows.insert(i, rows.at(i));
+        endInsertRows();
+    }
+    if (!m_rows.isEmpty())
+        emit dataChanged(index(0), index(m_rows.size() - 1));
 }
 
 void FolderModel::sortBy(int column) {
@@ -364,5 +402,39 @@ void FolderModel::selectPaths(const QStringList &paths) {
     if (!paths.isEmpty() && indexOfPath(paths.first()) >= 0) {
         m_anchorPath = paths.first();
         setCurrent(paths.first());
+    }
+}
+
+void FolderModel::typeAhead(const QString &text) {
+    if (m_typed.isEmpty() && text.trimmed().isEmpty())
+        return;
+    m_typed += text;
+    m_typedReset.start();
+    for (int i = 0; i < m_rows.size(); ++i) {
+        if (m_rows.at(i).name.startsWith(m_typed, Qt::CaseInsensitive)) {
+            select(i, 0);
+            return;
+        }
+    }
+}
+
+void FolderModel::beginRubberBand(bool additive) {
+    m_rubberBase = additive ? m_selected : QSet<QString>();
+}
+
+void FolderModel::setRubberBand(const QVariantList &rows) {
+    QSet<QString> next = m_rubberBase;
+    QString lastPath;
+    for (const QVariant &v : rows) {
+        const int row = v.toInt();
+        if (row >= 0 && row < m_rows.size()) {
+            lastPath = m_rows.at(row).path;
+            next.insert(lastPath);
+        }
+    }
+    applySelection(next);
+    if (!lastPath.isEmpty()) {
+        m_anchorPath = m_rows.at(rows.first().toInt()).path;
+        setCurrent(lastPath);
     }
 }

@@ -273,6 +273,72 @@ private slots:
         QCOMPARE(model.selectedCount(), 0);
     }
 
+    void folderModelAnimatesChangesInsteadOfResetting() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"a.txt", "c.txt"});
+        FolderModel model;
+        model.load(dir.path());
+        QTRY_COMPARE(model.count(), 2);
+
+        QSignalSpy inserted(&model, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removed(&model, &QAbstractItemModel::rowsRemoved);
+        QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
+        populate(dir.path(), {"b.txt"});
+        QTRY_COMPARE_WITH_TIMEOUT(model.count(), 3, 3000);
+        QCOMPARE(namesOf(model), QStringList({"a.txt", "b.txt", "c.txt"}));
+        QCOMPARE(inserted.size(), 1);
+        QCOMPARE(inserted.first().at(1).toInt(), 1);
+
+        QFile::remove(dir.path() + "/a.txt");
+        QTRY_COMPARE_WITH_TIMEOUT(model.count(), 2, 3000);
+        QCOMPARE(removed.size(), 1);
+
+        // A filter is the same thing: rows leave and return, nothing restarts.
+        model.setFilter("c");
+        QCOMPARE(namesOf(model), QStringList({"c.txt"}));
+        model.setFilter({});
+        QCOMPARE(model.count(), 2);
+        QCOMPARE(resets.size(), 0);
+
+        // A new order is the one case that starts over.
+        model.sortBy(FolderModel::Name);
+        QCOMPARE(namesOf(model), QStringList({"c.txt", "b.txt"}));
+        QCOMPARE(resets.size(), 1);
+    }
+
+    void folderModelFindsByTypingAndDraggingABox() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"apple.txt", "apricot.txt", "banana.txt", "cherry.txt"});
+        FolderModel model;
+        model.load(dir.path());
+        QTRY_COMPARE(model.count(), 4);
+
+        model.typeAhead("b");
+        QCOMPARE(model.selectedPaths(), QStringList({dir.path() + "/banana.txt"}));
+        // Letters typed close together add up.
+        model.typeAhead("a");
+        QVERIFY(model.selectedPaths().isEmpty() || model.selectedPaths().first() != dir.path() + "/cherry.txt");
+        // The typed letters are forgotten after a moment.
+        QTest::qWait(1000);
+        model.clearSelection();
+        model.typeAhead("a");
+        model.typeAhead("p");
+        model.typeAhead("r");
+        QCOMPARE(model.selectedPaths(), QStringList({dir.path() + "/apricot.txt"}));
+
+        model.clearSelection();
+        model.select(0, 0);
+        model.beginRubberBand(true);
+        model.setRubberBand({2, 3});
+        QCOMPARE(model.selectedCount(), 3);
+        // Shrinking the box lets go of what it no longer touches, but keeps what was already there.
+        model.setRubberBand({2});
+        QCOMPARE(model.selectedPaths(), QStringList({dir.path() + "/apple.txt", dir.path() + "/banana.txt"}));
+        model.beginRubberBand(false);
+        model.setRubberBand({3});
+        QCOMPARE(model.selectedPaths(), QStringList({dir.path() + "/cherry.txt"}));
+    }
+
     void folderModelFollowsTheDisk() {
         QTemporaryDir dir;
         populate(dir.path(), {"one.txt"});
@@ -679,11 +745,28 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QCOMPARE(model->selectedCount(), 0);
 
-        // A click selects a row; a click in the empty space lets go.
+        // A click selects a row; a click in the empty space lets go. The rows
+        // arrive with a short animation, so let it finish first.
+        QTest::qWait(700);
         QTest::mouseClick(window, Qt::LeftButton, {}, list->mapToScene(QPointF(200, 38 * 2 + 19)).toPoint());
         QTRY_COMPARE(model->selectedPaths(), QStringList({dir.path() + "/alpha.txt"}));
         QTest::mouseClick(window, Qt::LeftButton, {}, list->mapToScene(QPointF(200, list->height() - 12)).toPoint());
         QTRY_COMPARE(model->selectedCount(), 0);
+
+        // Dragging a box over the empty space selects the rows it touches.
+        const QPoint from = list->mapToScene(QPointF(300, list->height() - 30)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, {}, from);
+        for (int step = 1; step <= 12; ++step)
+            QTest::mouseMove(window, from + QPoint(step * 20, -step * (from.y() - list->mapToScene(QPointF(300, 60)).toPoint().y()) / 12));
+        QTRY_COMPARE(model->selectedCount(), 4);
+        QTest::qWait(400);
+        if (qEnvironmentVariableIsSet("DRIFT_TEST_SHOT"))
+            window->grabWindow().save(qEnvironmentVariable("DRIFT_TEST_SHOT"));
+        QTest::mouseRelease(window, Qt::LeftButton, {}, list->mapToScene(QPointF(540, 60)).toPoint());
+        QCOMPARE(model->selectedCount(), 4);
+        QVERIFY(!model->selectedPaths().contains(dir.path() + "/docs"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QCOMPARE(model->selectedCount(), 0);
 
         // Return opens a folder, and Alt+Up comes back out of it.
         QTest::keyClick(window, Qt::Key_Down);

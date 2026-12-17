@@ -14,6 +14,18 @@ Dialog {
     focus: true
     padding: 24
     Material.roundedScale: theme.radius
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 160 }
+                NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 240; easing.type: Easing.OutBack }
+            }
+        }
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; to: 0; duration: 120 }
+                NumberAnimation { property: "scale"; to: 0.97; duration: 120 }
+            }
+        }
     background: Rectangle {
         color: theme.surface
         border.color: theme.line

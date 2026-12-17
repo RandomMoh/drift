@@ -8,6 +8,8 @@
         <file alias="PlacesPane.qml">PlacesPane.qml</file>
         <file alias="FileList.qml">FileList.qml</file>
         <file alias="FileGrid.qml">FileGrid.qml</file>
+        <file alias="SmoothScroller.qml">SmoothScroller.qml</file>
+        <file alias="BandHandler.qml">BandHandler.qml</file>
         <file alias="NameDialog.qml">NameDialog.qml</file>
         <file alias="PropertiesDialog.qml">PropertiesDialog.qml</file>
         <file alias="drift.svg">../share/drift.svg</file>

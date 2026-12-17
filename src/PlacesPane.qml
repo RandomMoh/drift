@@ -8,6 +8,9 @@ Rectangle {
     id: root
     color: theme.surface
 
+    // The row the highlight rests on; it glides to a new one.
+    property Item currentRow: null
+
     readonly property var places: [
         { id: "home", name: qsTr("Home"), glyph: "home" },
         { id: "desktop", name: qsTr("Desktop"), glyph: "desktop" },
@@ -46,8 +49,9 @@ Rectangle {
         Layout.rightMargin: 8
         Layout.preferredHeight: 38
         radius: Math.min(6, theme.radius)
-        color: current ? theme.selected : (hover.hovered ? theme.hover : "transparent")
-        Behavior on color { ColorAnimation { duration: 100 } }
+        // The current place is lit by the sliding highlight behind the rows.
+        color: current ? "transparent" : (hover.hovered ? theme.hover : "transparent")
+        Behavior on color { ColorAnimation { duration: 110 } }
         Accessible.role: Accessible.Button
         Accessible.name: row.label
 
@@ -61,6 +65,9 @@ Rectangle {
                 Layout.preferredHeight: 20
                 name: row.glyph
                 color: row.current ? theme.accent : theme.dim
+                scale: hover.hovered ? 1.12 : 1
+                Behavior on color { ColorAnimation { duration: 160 } }
+                Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -112,6 +119,27 @@ Rectangle {
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
 
+        Rectangle {
+            id: pill
+            x: 8
+            width: column.width - 16
+            y: root.currentRow ? root.currentRow.y : 0
+            height: root.currentRow ? root.currentRow.height : 0
+            opacity: root.currentRow ? 1 : 0
+            radius: Math.min(6, theme.radius)
+            color: theme.selected
+            Behavior on y { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+            Behavior on height { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+            Rectangle {
+                width: 3
+                height: parent.height - 16
+                anchors.verticalCenter: parent.verticalCenter
+                radius: Math.min(2, theme.radius)
+                color: theme.accent
+            }
+        }
+
         ColumnLayout {
             id: column
             width: parent.width
@@ -129,6 +157,13 @@ Rectangle {
                     glyph: modelData.glyph
                     label: modelData.name
                     current: backend.path === target
+                    onCurrentChanged: {
+                        if (current)
+                            root.currentRow = place
+                        else if (root.currentRow === place)
+                            root.currentRow = null
+                    }
+                    Component.onCompleted: if (current) root.currentRow = place
                     onClicked: backend.goTo(target)
                 }
             }
@@ -152,6 +187,13 @@ Rectangle {
                     subtitle: mounted ? qsTr("%1 free of %2").arg(freeText).arg(sizeText) : sizeText
                     usage: used
                     current: mounted && (backend.path === mountPath || backend.path.startsWith(mountPath + "/"))
+                    onCurrentChanged: {
+                        if (current)
+                            root.currentRow = drive
+                        else if (root.currentRow === drive)
+                            root.currentRow = null
+                    }
+                    Component.onCompleted: if (current) root.currentRow = drive
                     onClicked: backend.drives.open(index)
 
                     BusyIndicator {

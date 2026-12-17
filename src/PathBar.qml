@@ -40,6 +40,15 @@ Item {
         clip: true
         interactive: false
         model: backend.pathParts
+        populate: Transition {
+            SequentialAnimation {
+                PauseAnimation { duration: Math.max(0, ViewTransition.index) * 22 }
+                ParallelAnimation {
+                    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 }
+                    NumberAnimation { property: "x"; from: ViewTransition.destination.x - 10; duration: 240; easing.type: Easing.OutCubic }
+                }
+            }
+        }
 
         // A path longer than the bar shows its end, where you are.
         function follow() {

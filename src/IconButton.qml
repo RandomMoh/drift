@@ -30,6 +30,9 @@ Item {
         height: root.iconSize
         name: root.glyph
         color: root.active ? theme.accent : theme.foreground
+        scale: area.pressed ? 0.86 : (area.containsMouse ? 1.08 : 1)
+        Behavior on color { ColorAnimation { duration: 140 } }
+        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
     }
     MouseArea {
         id: area
