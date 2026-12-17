@@ -12,11 +12,14 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <filesystem>
 
 #include "backend.h"
+#include "desktopapps.h"
 #include "drives.h"
 #include "fileops.h"
 #include "foldermodel.h"
+#include "searcher.h"
 #include "theme.h"
 #include "thumbnails.h"
 #include "translator.h"
@@ -220,6 +223,16 @@ private slots:
 
         QVERIFY2(FileOps::removeEntry(dir.path() + "/moved", &error), qPrintable(error));
         QVERIFY(!QFileInfo::exists(dir.path() + "/moved"));
+
+        // joinPath avoids double slashes at root, and relative symlinks stay relative.
+        QCOMPARE(FileOps::joinPath("/", "etc"), QString("/etc"));
+        QCOMPARE(FileOps::joinPath("/tmp", "a"), QString("/tmp/a"));
+        write(dir.path() + "/target.txt", "hello");
+        QVERIFY(QFile::link("target.txt", dir.path() + "/rel.lnk"));
+        QVERIFY2(FileOps::copyEntry(dir.path() + "/rel.lnk", dir.path() + "/rel-copy.lnk", &error), qPrintable(error));
+        QCOMPARE(QString::fromStdString(std::filesystem::read_symlink(
+                     std::filesystem::path((dir.path() + "/rel-copy.lnk").toStdString())).string()),
+                 QString("target.txt"));
     }
 
     void folderModelSortsFiltersAndHides() {
@@ -464,6 +477,275 @@ private slots:
         QTRY_COMPARE(backend.model()->count(), 1);
     }
 
+    void backendTabsAndBookmarksPersist() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"one/", "two/", "three/"});
+        const QString settings = dir.filePath("settings.ini");
+        {
+            Backend backend(settings, dir.path() + "/one", false);
+            QCOMPARE(backend.tabCount(), 1);
+            backend.newTab(dir.path() + "/two");
+            QCOMPARE(backend.tabCount(), 2);
+            QCOMPARE(backend.activeTab(), 1);
+            QCOMPARE(backend.path(), dir.path() + "/two");
+            backend.prevTab();
+            QCOMPARE(backend.activeTab(), 0);
+            QCOMPARE(backend.path(), dir.path() + "/one");
+            backend.nextTab();
+            QCOMPARE(backend.activeTab(), 1);
+            backend.closeTab(1);
+            QCOMPARE(backend.tabCount(), 1);
+            QCOMPARE(backend.path(), dir.path() + "/one");
+
+            QVERIFY(!backend.isBookmarked(dir.path() + "/three"));
+            backend.toggleBookmark(dir.path() + "/three");
+            QVERIFY(backend.isBookmarked(dir.path() + "/three"));
+            QCOMPARE(backend.bookmarks().size(), 1);
+
+            backend.setSidebarVisible(false);
+            backend.setSidebarWidth(260);
+            backend.setPreviewVisible(true);
+            backend.setGridSize(140);
+        }
+        Backend again(settings, dir.path() + "/one", false);
+        QVERIFY(again.isBookmarked(dir.path() + "/three"));
+        QVERIFY(!again.sidebarVisible());
+        QCOMPARE(again.sidebarWidth(), 260);
+        QVERIFY(again.previewVisible());
+        QCOMPARE(again.gridSize(), 140);
+        again.removeBookmark(dir.path() + "/three");
+        QVERIFY(!again.isBookmarked(dir.path() + "/three"));
+    }
+
+    void backendNewFileDuplicateDropArchivesAndPreview() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"sub/", "notes.txt"});
+        write(dir.path() + "/notes.txt", "line one\nline two\n");
+        Backend backend(dir.filePath("settings.ini"), dir.path(), false);
+        QTRY_COMPARE(backend.model()->count(), 2);
+
+        // Ctrl-deselecting a folder leaves singleSelectedIsDir consistent with the remaining file.
+        backend.model()->select(0, 0); // sub/
+        backend.model()->select(1, 1); // + notes.txt
+        backend.model()->select(0, 1); // - sub/
+        QCOMPARE(backend.model()->selectedCount(), 1);
+        QVERIFY(!backend.model()->singleSelectedIsDir());
+        QCOMPARE(backend.model()->firstSelectedPath(), dir.path() + "/notes.txt");
+
+        // New file, executable toggle, and preview snippet.
+        QVERIFY(backend.newFile("script.sh").isEmpty());
+        QVERIFY(QFileInfo::exists(dir.path() + "/script.sh"));
+        QVERIFY(backend.setExecutable(dir.path() + "/script.sh", true));
+        QVERIFY(QFileInfo(dir.path() + "/script.sh").isExecutable());
+        const QVariantMap pv = backend.previewData(dir.path() + "/notes.txt");
+        QVERIFY(pv.value("textSnippet").toString().contains("line one"));
+
+        // Duplicate and drag-drop move.
+        QTRY_COMPARE(backend.model()->count(), 3);
+        backend.model()->select(backend.model()->indexOfPath(dir.path() + "/notes.txt"), 0);
+        backend.duplicateSelected();
+        QTRY_VERIFY(QFileInfo::exists(dir.path() + "/notes (copy).txt"));
+
+        backend.dropPaths({dir.path() + "/notes (copy).txt"}, dir.path() + "/sub", false);
+        QTRY_VERIFY(QFileInfo::exists(dir.path() + "/sub/notes (copy).txt"));
+        QVERIFY(!QFileInfo::exists(dir.path() + "/notes (copy).txt"));
+
+        // Compress and extract with bsdtar.
+        backend.model()->select(backend.model()->indexOfPath(dir.path() + "/notes.txt"), 0);
+        backend.compressSelected();
+        QTRY_VERIFY(QFileInfo::exists(dir.path() + "/notes.tar.gz"));
+        backend.extractArchive(dir.path() + "/notes.tar.gz");
+        QTRY_VERIFY(QFileInfo::exists(dir.path() + "/notes/notes.txt"));
+        QTRY_VERIFY(!backend.busy());
+    }
+
+    void desktopAppsAndTrashMetadataWork() {
+        QTemporaryDir dir;
+        const QString appsDir = dir.path() + "/apps";
+        QDir().mkpath(appsDir);
+        write(appsDir + "/editor.desktop",
+              "[Desktop Entry]\nType=Application\nName=NotePad\nComment=Edit text\nExec=notepad %F\nMimeType=text/plain;\n");
+        write(appsDir + "/hidden.desktop",
+              "[Desktop Entry]\nType=Application\nName=Secret\nExec=secret %F\nNoDisplay=true\n");
+        write(appsDir + "/viewer.desktop",
+              "[Desktop Entry]\nType=Application\nName=Viewer\nExec=viewer %F\nMimeType=image/png;\n");
+        write(dir.path() + "/hello.txt", "hi");
+
+        const auto apps = DesktopApps::appsForFile(dir.path() + "/hello.txt", {appsDir});
+        QCOMPARE(apps.size(), 2);
+        QCOMPARE(apps.first().name, QString("NotePad"));
+        QVERIFY(apps.first().recommended);
+        QVERIFY(!apps.last().recommended);
+
+        // Trash info parsing and restoration using isolated XDG_DATA_HOME.
+        const QByteArray oldXdg = qgetenv("XDG_DATA_HOME");
+        qputenv("XDG_DATA_HOME", (dir.path() + "/xdg").toUtf8());
+        const QString trashFiles = dir.path() + "/xdg/Trash/files";
+        const QString trashInfo = dir.path() + "/xdg/Trash/info";
+        QDir().mkpath(trashFiles);
+        QDir().mkpath(trashInfo);
+        const QString origDir = dir.path() + "/origin";
+        QDir().mkpath(origDir);
+        write(trashFiles + "/lost.txt", "recovered");
+        write(trashInfo + "/lost.txt.trashinfo",
+              "[Trash Info]\nPath=" + (origDir + "/lost.txt").toUtf8() + "\nDeletionDate=2026-12-17T10:00:00\n");
+
+        {
+            Backend backend(dir.filePath("settings.ini"), trashFiles, false);
+            QVERIFY(backend.inTrash());
+            QTRY_COMPARE(backend.model()->count(), 1);
+            QCOMPARE(backend.trashInfo(trashFiles + "/lost.txt").value("originalPath").toString(), origDir + "/lost.txt");
+            backend.model()->select(0, 0);
+            backend.restoreSelected();
+            QTRY_VERIFY(QFileInfo::exists(origDir + "/lost.txt"));
+            QVERIFY(!QFileInfo::exists(trashFiles + "/lost.txt"));
+            QVERIFY(!QFileInfo::exists(trashInfo + "/lost.txt.trashinfo"));
+        }
+        if (oldXdg.isEmpty())
+            qunsetenv("XDG_DATA_HOME");
+        else
+            qputenv("XDG_DATA_HOME", oldXdg);
+    }
+
+    void transferProgressCancelConflictsAndMeasure() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"src/", "dst/"});
+        const QByteArray payload(600 * 1024, 'A');
+        write(dir.path() + "/src/big.bin", payload);
+        write(dir.path() + "/dst/big.bin", "old");
+
+        // Chunked copy reports byte progress and honors cancellation.
+        qint64 reported = 0;
+        std::atomic_bool cancel{false};
+        FileOps::TransferControl ctrl;
+        ctrl.cancelled = &cancel;
+        ctrl.onProgress = [&](qint64 delta, const QString &) { reported += delta; };
+        QString err;
+        QVERIFY2(FileOps::copyEntryWithProgress(dir.path() + "/src/big.bin", dir.path() + "/dst/copied.bin", ctrl, &err),
+                 qPrintable(err));
+        QCOMPARE(reported, payload.size());
+
+        cancel.store(true);
+        QVERIFY(!FileOps::copyEntryWithProgress(dir.path() + "/src/big.bin", dir.path() + "/dst/aborted.bin", ctrl, &err));
+        QVERIFY(!QFileInfo::exists(dir.path() + "/dst/aborted.bin"));
+
+        // Measure recursive folder size.
+        const FileOps::MeasureResult m = FileOps::measurePath(dir.path() + "/src");
+        QCOMPARE(m.items, 1);
+        QCOMPARE(m.bytes, payload.size());
+
+        // Paste conflict detection + Skip and Replace policies.
+        Backend backend(dir.filePath("settings.ini"), dir.path() + "/src", false);
+        QTRY_COMPARE(backend.model()->count(), 1);
+        backend.model()->select(0, 0);
+        backend.copySelected();
+        QCOMPARE(backend.pasteConflicts(dir.path() + "/dst"), QStringList({"big.bin"}));
+        backend.paste(dir.path() + "/dst", 2); // Skip
+        QTRY_VERIFY(!backend.busy());
+        QCOMPARE(QFileInfo(dir.path() + "/dst/big.bin").size(), 3);
+        backend.paste(dir.path() + "/dst", 1); // Replace
+        QTRY_COMPARE(QFileInfo(dir.path() + "/dst/big.bin").size(), payload.size());
+    }
+
+    void undoRedoBatchRenameAndSplitView() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"left/", "right/", "left/a.txt", "left/b.txt"});
+        Backend backend(dir.filePath("settings.ini"), dir.path() + "/left", false);
+        QTRY_COMPARE(backend.model()->count(), 2);
+
+        // New folder -> Undo -> Redo.
+        QVERIFY(backend.newFolder("temp").isEmpty());
+        QVERIFY(QFileInfo(dir.path() + "/left/temp").isDir());
+        QVERIFY(backend.canUndo());
+        backend.undoLastAction();
+        QVERIFY(!QFileInfo::exists(dir.path() + "/left/temp"));
+        QVERIFY(backend.canRedo());
+        backend.redoLastAction();
+        QVERIFY(QFileInfo(dir.path() + "/left/temp").isDir());
+        QDir(dir.path() + "/left/temp").removeRecursively();
+
+        // Batch rename with prefix + numbering, then undo.
+        const QStringList targets{dir.path() + "/left/a.txt", dir.path() + "/left/b.txt"};
+        const QVariantList preview = backend.previewBatchRename(targets, "", "", "img_", "", true, 1);
+        QCOMPARE(preview.size(), 2);
+        QCOMPARE(preview.at(0).toMap().value("after").toString(), QString("img_a 1.txt"));
+        QVERIFY(backend.applyBatchRename(targets, "", "", "img_", "", true, 1).isEmpty());
+        QVERIFY(QFileInfo::exists(dir.path() + "/left/img_a 1.txt"));
+        QVERIFY(QFileInfo::exists(dir.path() + "/left/img_b 2.txt"));
+        backend.undoLastAction();
+        QVERIFY(QFileInfo::exists(dir.path() + "/left/a.txt"));
+        QVERIFY(QFileInfo::exists(dir.path() + "/left/b.txt"));
+
+        // Dual-pane split view + moveToOtherPane.
+        backend.setSplitView(true);
+        backend.goToInPane(1, dir.path() + "/right");
+        QCOMPARE(backend.secondaryPath(), dir.path() + "/right");
+        backend.setActivePane(0);
+        QTRY_COMPARE(backend.model()->count(), 2);
+        backend.model()->select(0, 0);
+        backend.moveToOtherPane();
+        QTRY_VERIFY(QFileInfo::exists(dir.path() + "/right/a.txt"));
+        QTRY_VERIFY(!backend.busy());
+        QVERIFY(!QFileInfo::exists(dir.path() + "/left/a.txt"));
+        backend.undoLastAction();
+        QVERIFY(QFileInfo::exists(dir.path() + "/left/a.txt"));
+
+        // Async folder size measurement.
+        backend.measureFolderSize(dir.path() + "/left");
+        QTRY_VERIFY(!backend.measuringSize());
+        QCOMPARE(backend.measuredPath(), dir.path() + "/left");
+        QVERIFY(backend.measuredItems() >= 2);
+    }
+
+    void searcherThumbCacheGvfsAndSession() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"t1/", "t2/", "t1/nested/", "t1/nested/deep_match.txt", "t1/other.md"});
+
+        // Recursive search finds nested files.
+        FileSearcher searcher;
+        searcher.search(dir.path() + "/t1", "deep");
+        QTRY_VERIFY(!searcher.running());
+        QCOMPARE(searcher.count(), 1);
+        QCOMPARE(searcher.results().first().toMap().value("name").toString(), QString("deep_match.txt"));
+
+        // Disk-cached thumbnails write and reuse PNG cache files.
+        QImage img(120, 80, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        const QString imgPath = dir.path() + "/t1/photo.png";
+        QVERIFY(img.save(imgPath, "PNG"));
+        const QString cacheDir = dir.path() + "/thumbcache";
+        ThumbnailProvider provider(cacheDir);
+        const QString id = QString::fromLatin1(imgPath.toUtf8().toBase64(QByteArray::Base64UrlEncoding));
+        QSize outSize;
+        const QImage thumb = provider.requestImage(id, &outSize, QSize(64, 64));
+        QVERIFY(!thumb.isNull());
+        QVERIFY(outSize.width() <= 64 && outSize.height() <= 64);
+        const QString cachedFile = ThumbnailProvider::cachePathFor(imgPath, cacheDir);
+        QVERIFY(QFileInfo::exists(cachedFile));
+        const QImage thumb2 = provider.requestImage(id, &outSize, QSize(64, 64));
+        QVERIFY(!thumb2.isNull());
+
+        // GVfs network mount label parsing.
+        const QString gvfs = dir.path() + "/gvfs";
+        QDir().mkpath(gvfs + "/sftp:host=devbox.local,user=moh");
+        QDir().mkpath(gvfs + "/smb-share:server=nas,share=media,host=nas.local");
+        const QVariantList net = Drives::parseGvfsDir(gvfs);
+        QCOMPARE(net.size(), 2);
+        QCOMPARE(net.at(0).toMap().value("name").toString(), QString("devbox.local (sftp)"));
+        QCOMPARE(net.at(1).toMap().value("name").toString(), QString("nas.local/media (smb-share)"));
+
+        // Session restore brings back open tabs when launched with no startPath.
+        const QString settings = dir.filePath("session.ini");
+        {
+            Backend b(settings, dir.path() + "/t1", false);
+            b.newTab(dir.path() + "/t2");
+            QCOMPARE(b.tabCount(), 2);
+        }
+        Backend restored(settings, {}, false);
+        QCOMPARE(restored.tabCount(), 2);
+        QCOMPARE(restored.path(), dir.path() + "/t2");
+    }
+
     void drivesKeepOnlyUsableVolumes() {
         auto volume = [](const QString &usage, const QString &label, bool ignore = false, qulonglong size = 500000000000ULL) {
             InterfaceMap interfaces;
@@ -699,12 +981,12 @@ private slots:
 
     void windowBrowsesWithTheKeyboardAndMouse() {
         // A temp language, theme and folder, so the test never depends on the desktop's.
-        QTemporaryDir dir;
+        QTemporaryDir dir, stateDir;
         populate(dir.path(), {"docs/", "empty/", "alpha.txt", "beta.txt", "gamma.txt"});
-        Translator translator(dir.path() + "/language");
+        Translator translator(stateDir.path() + "/language");
         QCoreApplication::installTranslator(&translator);
-        Theme theme(dir.path());
-        Backend backend(dir.filePath("settings.ini"), dir.path(), false);
+        Theme theme(stateDir.path());
+        Backend backend(stateDir.filePath("settings.ini"), dir.path(), false);
 
         QQmlApplicationEngine engine;
         engine.addImageProvider("thumb", new ThumbnailProvider);
@@ -776,19 +1058,18 @@ private slots:
         QTest::keyClick(window, Qt::Key_Up, Qt::AltModifier);
         QTRY_COMPARE(backend.path(), dir.path());
 
-        // F2 asks for a new name, with the extension left out of the selection.
+        // F2 starts inline rename, with the extension left out of the selection.
         QTRY_COMPARE(model->count(), 5);
         model->select(model->indexOfPath(dir.path() + "/beta.txt"), 0);
         QTest::keyClick(window, Qt::Key_F2);
-        auto *rename = window->findChild<QObject *>("nameDialog");
-        QVERIFY(rename);
-        QTRY_VERIFY(rename->property("opened").toBool());
+        QQuickItem *inlineField = nullptr;
+        QTRY_VERIFY((inlineField = item(window->contentItem(), "inlineRenameField")));
         for (const char letter : QByteArray("omega"))
             QTest::keyClick(window, letter);
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_VERIFY(QFileInfo::exists(dir.path() + "/omega.txt"));
         QVERIFY(!QFileInfo::exists(dir.path() + "/beta.txt"));
-        QTRY_VERIFY(!rename->property("visible").toBool());
+        QTRY_VERIFY(!item(window->contentItem(), "inlineRenameField"));
 
         // The view can change, and so can the shortcuts overlay.
         QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
@@ -796,6 +1077,68 @@ private slots:
         QTRY_VERIFY(item(window->contentItem(), "fileGrid"));
         QTest::keyClick(window, Qt::Key_1, Qt::ControlModifier);
         QTRY_VERIFY(item(window->contentItem(), "fileList"));
+
+        // Right-clicking a folder shows folder actions and stays clamped on short windows.
+        QTRY_VERIFY((list = item(window->contentItem(), "fileList")));
+        auto *fileMenu = window->findChild<QObject *>("fileMenu");
+        QVERIFY(fileMenu);
+        QTest::mouseClick(window, Qt::RightButton, {}, list->mapToScene(QPointF(180, 18)).toPoint());
+        QTRY_VERIFY(fileMenu->property("opened").toBool());
+        QVERIFY(fileMenu->property("singleFolder").toBool());
+        QCOMPARE(fileMenu->property("firstPath").toString(), dir.path() + "/docs");
+        if (qEnvironmentVariableIsSet("DRIFT_MENU_SHOT")) {
+            QTest::mouseMove(window, list->mapToScene(QPointF(240, 100)).toPoint());
+            QTest::qWait(150);
+            window->grabWindow().save(qEnvironmentVariable("DRIFT_MENU_SHOT"));
+        }
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!fileMenu->property("visible").toBool());
+
+        // On a short tiled window, the right-click menu clamps inside the viewport.
+        window->resize(520, 340);
+        QTest::qWait(120);
+        QTest::mouseClick(window, Qt::RightButton, {}, list->mapToScene(QPointF(160, 18)).toPoint());
+        QTRY_VERIFY(fileMenu->property("opened").toBool());
+        QVERIFY(fileMenu->property("height").toReal() <= window->height() - 16 + 1);
+        QVERIFY(fileMenu->property("y").toReal() + fileMenu->property("height").toReal() <= window->height());
+        if (qEnvironmentVariableIsSet("DRIFT_MENU_SHORT_SHOT")) {
+            QTest::qWait(150);
+            window->grabWindow().save(qEnvironmentVariable("DRIFT_MENU_SHORT_SHOT"));
+        }
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!fileMenu->property("visible").toBool());
+        window->resize(1120, 720);
+        QTest::qWait(100);
+
+        // Tabs, split view, command palette, recursive search, inspector, and narrow resize.
+        QTest::keyClick(window, Qt::Key_T, Qt::ControlModifier);
+        QCOMPARE(backend.tabCount(), 2);
+        QTest::keyClick(window, Qt::Key_W, Qt::ControlModifier);
+        QCOMPARE(backend.tabCount(), 1);
+        QTest::keyClick(window, Qt::Key_F3);
+        QVERIFY(backend.splitView());
+        QTest::keyClick(window, Qt::Key_F3);
+        QVERIFY(!backend.splitView());
+        auto *palette = window->findChild<QObject *>("commandPalette");
+        QVERIFY(palette);
+        QTest::keyClick(window, Qt::Key_K, Qt::ControlModifier);
+        QTRY_VERIFY(palette->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!palette->property("visible").toBool());
+        auto *search = window->findChild<QObject *>("searchOverlay");
+        QVERIFY(search);
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(search->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!search->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_I, Qt::ControlModifier);
+        QVERIFY(backend.previewVisible());
+        window->resize(480, 380);
+        QTest::qWait(150);
+        QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
+        QTest::qWait(100);
+        QTest::keyClick(window, Qt::Key_Escape);
+        window->resize(1120, 720);
 
         auto *help = window->findChild<QObject *>("help");
         QTest::keyClick(window, Qt::Key_F1);
