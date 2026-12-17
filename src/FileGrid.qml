@@ -1,19 +1,23 @@
 import QtQuick
 import QtQuick.Controls
 
-// The folder as big tiles; pictures show themselves.
+// Responsive icon grid supporting dual-pane hosting, inline rename, framed
+// image/video/PDF thumbnails, cut dimming, drag-and-drop, and quiet motion.
 FocusScope {
     id: root
-    objectName: "fileGridScope"
-    signal menuRequested(int row)
-
-    readonly property var folder: backend.model
+    objectName: paneIndex === 0 ? "fileGridScope" : "secondaryFileGridScope"
+    property var folder: backend.model
+    property string panePath: backend.path
+    property int paneIndex: 0
+    property string renamingPath: ""
+    signal menuRequested(int row, real mx, real my)
+    signal paneFocused(int pane)
+    signal renameFinished()
 
     function modifiersOf(mouse) {
         return (mouse.modifiers & Qt.ControlModifier) ? 1 : ((mouse.modifiers & Qt.ShiftModifier) ? 2 : 0)
     }
 
-    // The tiles a box (in content coordinates) reaches.
     function rowsIn(x, y, w, h) {
         const rows = []
         const cw = grid.cellWidth, ch = grid.cellHeight
@@ -30,16 +34,17 @@ FocusScope {
 
     GridView {
         id: grid
-        objectName: "fileGrid"
+        objectName: root.paneIndex === 0 ? "fileGrid" : "secondaryFileGrid"
         anchors.fill: parent
-        anchors.margins: 10
+        anchors.margins: 8
         clip: true
         model: root.folder
         boundsBehavior: Flickable.StopAtBounds
         interactive: false
-        readonly property int columns: Math.max(1, Math.floor(width / 132))
+        readonly property int targetCell: backend.gridSize
+        readonly property int columns: Math.max(1, Math.floor(width / targetCell))
         cellWidth: Math.floor(width / columns)
-        cellHeight: 132
+        cellHeight: targetCell + 14
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
         WheelHandler {
@@ -47,38 +52,47 @@ FocusScope {
             onWheel: event => scroller.wheel(event)
         }
 
-        populate: Transition {
-            SequentialAnimation {
-                PauseAnimation { duration: Math.min(Math.max(0, ViewTransition.index), 24) * 14 }
-                ParallelAnimation {
-                    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
-                    NumberAnimation { property: "scale"; from: 0.9; to: 1; duration: 320; easing.type: Easing.OutBack }
-                }
-            }
-        }
         add: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.85; to: 1; duration: 300; easing.type: Easing.OutBack }
-            }
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 140; easing.type: Easing.OutCubic }
         }
         remove: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; to: 0; duration: 160 }
-                NumberAnimation { property: "scale"; to: 0.85; duration: 160 }
-            }
+            NumberAnimation { property: "opacity"; to: 0; duration: 110; easing.type: Easing.InCubic }
         }
         displaced: Transition {
-            NumberAnimation { properties: "x,y"; duration: 260; easing.type: Easing.OutCubic }
+            NumberAnimation { properties: "x,y"; duration: 150; easing.type: Easing.OutCubic }
+        }
+
+        DropArea {
+            anchors.fill: parent
+            z: -1
+            onDropped: drop => {
+                if (drop.hasUrls) {
+                    const urls = []
+                    for (let i = 0; i < drop.urls.length; ++i)
+                        urls.push(drop.urls[i].toString())
+                    backend.dropPaths(urls, root.panePath, drop.proposedAction === Qt.CopyAction)
+                    drop.accept()
+                }
+            }
         }
 
         TapHandler {
             acceptedButtons: Qt.LeftButton
-            onTapped: { root.forceActiveFocus(); root.folder.clearSelection() }
+            onTapped: {
+                root.paneFocused(root.paneIndex)
+                root.forceActiveFocus()
+                root.folder.clearSelection()
+            }
         }
         TapHandler {
             acceptedButtons: Qt.RightButton
-            onTapped: { root.forceActiveFocus(); root.folder.clearSelection(); root.menuRequested(-1) }
+            onTapped: eventPoint => {
+                root.paneFocused(root.paneIndex)
+                root.forceActiveFocus()
+                root.folder.clearSelection()
+                const pt = grid.mapToItem(null, eventPoint.position.x, eventPoint.position.y)
+                root.menuRequested(-1, pt.x, pt.y)
+            }
         }
         BandHandler { view: grid; box: band; rowsIn: root.rowsIn; acceptedModifiers: Qt.NoModifier }
         BandHandler { view: grid; box: band; rowsIn: root.rowsIn; acceptedModifiers: Qt.ControlModifier; additive: true }
@@ -87,10 +101,10 @@ FocusScope {
             id: band
             visible: false
             z: 10
-            color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14)
+            color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.12)
             border.color: theme.accent
             border.width: 1
-            radius: Math.min(4, theme.radius)
+            radius: Math.min(4, theme.radius > 0 ? theme.radius : 3)
         }
 
         delegate: Item {
@@ -99,61 +113,163 @@ FocusScope {
             required property string name
             required property string path
             required property string kind
+            required property bool isDir
+            required property bool isLink
             required property bool selected
             required property bool hidden
+            required property bool cut
+            readonly property bool isRenaming: root.renamingPath !== "" && root.renamingPath === tile.path
             width: GridView.view.cellWidth
             height: GridView.view.cellHeight
 
+            Item {
+                id: dragProxy
+                Drag.dragType: Drag.Automatic
+                Drag.supportedActions: Qt.MoveAction | Qt.CopyAction
+                Drag.active: !tile.isRenaming && tileArea.drag.active
+                Drag.mimeData: ({ "text/uri-list": backend.uriListForPaths(tile.selected ? root.folder.selectedPaths() : [tile.path]) })
+            }
+
             Rectangle {
                 anchors.fill: parent
-                anchors.margins: 4
-                radius: Math.min(8, theme.radius)
-                color: tile.selected ? theme.selected : (hover.hovered ? theme.hover : "transparent")
-                Behavior on color { ColorAnimation { duration: 110 } }
-                border.color: theme.accent
-                border.width: tile.selected ? 1 : 0
+                anchors.margins: 3
+                radius: Math.min(7, theme.radius > 0 ? theme.radius : 5)
+                color: tileDrop.containsDrag ? theme.selected
+                     : (tile.selected ? theme.selected : (hover.hovered ? theme.hover : "transparent"))
+                border.color: (tile.selected || tileDrop.containsDrag) ? theme.accent : "transparent"
+                border.width: 1
+                Behavior on color { ColorAnimation { duration: 90 } }
             }
             Column {
                 anchors.fill: parent
-                anchors.margins: 10
-                spacing: 8
-                opacity: tile.hidden ? 0.55 : 1
+                anchors.margins: 8
+                spacing: 6
+                opacity: tile.cut ? 0.42 : (tile.hidden ? 0.58 : 1)
+
                 FileIcon {
+                    readonly property int iconDim: Math.max(40, Math.round(grid.targetCell * 0.52))
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: 64
-                    height: 64
+                    width: iconDim
+                    height: iconDim
                     kind: tile.kind
                     path: tile.path
+                    isLink: tile.isLink
                     preview: true
-                    // The icon leans toward the pointer.
-                    scale: hover.hovered ? 1.08 : 1
-                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
                 }
                 Label {
+                    visible: !tile.isRenaming
                     width: parent.width
                     text: tile.name
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WrapAnywhere
                     maximumLineCount: 2
                     elide: Text.ElideMiddle
-                    font.pixelSize: 13
+                    font.pixelSize: 12
+                    font.weight: tile.selected ? Font.Medium : Font.Normal
+                }
+                Loader {
+                    active: tile.isRenaming
+                    width: parent.width
+                    height: 26
+                    z: 5
+                    sourceComponent: Rectangle {
+                        id: tileEditBox
+                        readonly property string err: backend.nameError(tileInput.text, tile.name)
+                        radius: Math.min(4, theme.radius > 0 ? theme.radius : 3)
+                        color: theme.background
+                        border.color: err !== "" ? theme.colors.red : theme.accent
+                        border.width: 1
+                        TextInput {
+                            id: tileInput
+                            objectName: "inlineRenameField"
+                            anchors.fill: parent
+                            anchors.leftMargin: 4
+                            anchors.rightMargin: 4
+                            verticalAlignment: TextInput.AlignVCenter
+                            horizontalAlignment: TextInput.AlignHCenter
+                            color: theme.foreground
+                            selectionColor: theme.accent
+                            selectedTextColor: theme.accentForeground
+                            font.pixelSize: 12
+                            clip: true
+                            selectByMouse: true
+                            text: tile.name
+                            property bool committed: false
+                            property bool hadFocus: false
+                            Component.onCompleted: Qt.callLater(function() {
+                                if (!tileInput)
+                                    return
+                                tileInput.forceActiveFocus()
+                                const dot = tile.name.lastIndexOf(".")
+                                tileInput.select(0, (!tile.isDir && dot > 0) ? dot : tile.name.length)
+                            })
+                            function finish(commit) {
+                                if (committed)
+                                    return
+                                committed = true
+                                if (commit && tileEditBox.err === "" && text.trim() !== tile.name)
+                                    backend.rename(tile.path, text.trim())
+                                root.renameFinished()
+                            }
+                            onAccepted: finish(true)
+                            Keys.onEscapePressed: finish(false)
+                            onActiveFocusChanged: {
+                                if (activeFocus)
+                                    hadFocus = true
+                                else if (hadFocus)
+                                    finish(true)
+                            }
+                        }
+                    }
                 }
             }
             HoverHandler { id: hover }
-            MouseArea {
+            DropArea {
+                id: tileDrop
                 anchors.fill: parent
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                enabled: tile.isDir
+                onDropped: drop => {
+                    if (drop.hasUrls && tile.isDir) {
+                        const urls = []
+                        for (let i = 0; i < drop.urls.length; ++i)
+                            urls.push(drop.urls[i].toString())
+                        backend.dropPaths(urls, tile.path, drop.proposedAction === Qt.CopyAction)
+                        drop.accept()
+                    }
+                }
+            }
+            MouseArea {
+                id: tileArea
+                anchors.fill: parent
+                enabled: !tile.isRenaming
+                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                drag.target: dragProxy
+                drag.threshold: 10
                 onPressed: mouse => {
+                    root.paneFocused(root.paneIndex)
                     root.forceActiveFocus()
                     if (mouse.button === Qt.RightButton) {
                         if (!tile.selected)
                             root.folder.select(tile.index, 0)
-                        root.menuRequested(tile.index)
-                    } else {
-                        root.folder.select(tile.index, root.modifiersOf(mouse))
+                    } else if (mouse.button === Qt.MiddleButton) {
+                        if (tile.isDir)
+                            backend.newTab(tile.path)
+                    } else if (mouse.button === Qt.LeftButton) {
+                        const mod = root.modifiersOf(mouse)
+                        if (!(mod === 0 && tile.selected && root.folder.selectedCount > 1))
+                            root.folder.select(tile.index, mod)
                     }
                 }
-                onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) backend.activate(tile.index) }
+                onClicked: mouse => {
+                    if (mouse.button === Qt.RightButton) {
+                        const pt = tileArea.mapToItem(null, mouse.x, mouse.y)
+                        root.menuRequested(tile.index, pt.x, pt.y)
+                    } else if (mouse.button === Qt.LeftButton && root.modifiersOf(mouse) === 0
+                            && tile.selected && root.folder.selectedCount > 1) {
+                        root.folder.select(tile.index, 0)
+                    }
+                }
+                onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) backend.activateInPane(root.paneIndex, tile.index) }
             }
         }
     }
@@ -170,6 +286,10 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        if (root.renamingPath !== "") {
+            event.accepted = false
+            return
+        }
         const extend = (event.modifiers & Qt.ShiftModifier) !== 0
         const rows = Math.max(1, Math.floor(grid.height / grid.cellHeight) - 1)
         switch (event.key) {
@@ -184,7 +304,6 @@ FocusScope {
         case Qt.Key_Return:
         case Qt.Key_Enter: backend.openSelected(); break
         default:
-            // Typing letters jumps to the file that starts with them.
             if (event.text.length > 0 && event.text.charCodeAt(0) >= 32
                     && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
                 root.folder.typeAhead(event.text)

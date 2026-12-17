@@ -2,21 +2,27 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The folder as rows: name, when it changed, how big, what kind. Click the
-// headings to sort; drag a box over empty space to select.
+// Responsive table view supporting dual-pane hosting, inline rename, tabular
+// metadata, semantic icons, cut-file dimming, drag-and-drop, and quiet motion.
 FocusScope {
     id: root
-    objectName: "fileListScope"
-    signal menuRequested(int row)
+    objectName: paneIndex === 0 ? "fileListScope" : "secondaryFileListScope"
+    property var folder: backend.model
+    property string panePath: backend.path
+    property int paneIndex: 0
+    property string renamingPath: ""
+    signal menuRequested(int row, real mx, real my)
+    signal paneFocused(int pane)
+    signal renameFinished()
 
-    readonly property var folder: backend.model
-    readonly property bool wide: width > 820
-    readonly property int rowHeight: 38
+    readonly property bool showType: width > 760
+    readonly property bool showModified: width > 520
+    readonly property bool showSize: width > 340
+    readonly property int rowHeight: 36
 
     function modifiersOf(mouse) {
         return (mouse.modifiers & Qt.ControlModifier) ? 1 : ((mouse.modifiers & Qt.ShiftModifier) ? 2 : 0)
     }
-    // The rows a box (in content coordinates) reaches.
     function rowsIn(x, y, w, h) {
         const rows = []
         const first = Math.max(0, Math.floor(y / rowHeight))
@@ -31,7 +37,7 @@ FocusScope {
         property string text
         property int column
         property bool alignRight: false
-        implicitHeight: 34
+        implicitHeight: 30
         Row {
             anchors.verticalCenter: parent.verticalCenter
             anchors.left: cell.alignRight ? undefined : parent.left
@@ -39,48 +45,49 @@ FocusScope {
             spacing: 4
             Label {
                 text: cell.text
-                font.pixelSize: 12
+                font.pixelSize: 11
                 font.weight: Font.DemiBold
                 color: root.folder.sortColumn === cell.column ? theme.foreground : theme.dim
-                Behavior on color { ColorAnimation { duration: 120 } }
+                Behavior on color { ColorAnimation { duration: 100 } }
                 anchors.verticalCenter: parent.verticalCenter
             }
-            // The arrow turns over when the order does.
             Glyph {
-                width: 12
-                height: 12
+                width: 11
+                height: 11
                 anchors.verticalCenter: parent.verticalCenter
                 opacity: root.folder.sortColumn === cell.column ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 140 } }
+                Behavior on opacity { NumberAnimation { duration: 110 } }
                 name: "sortUp"
                 rotation: root.folder.sortDescending ? 180 : 0
-                Behavior on rotation { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+                Behavior on rotation { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
                 color: theme.foreground
-                strokeWidth: 2.5
+                strokeWidth: 2.2
             }
         }
         MouseArea {
             anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
             onClicked: root.folder.sortBy(cell.column)
         }
     }
 
-    Item {
+    Rectangle {
         id: headings
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 34
+        height: 30
+        color: theme.subtle
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 22
-            anchors.rightMargin: 22
+            anchors.leftMargin: 18
+            anchors.rightMargin: 18
             spacing: 12
-            Item { Layout.preferredWidth: 22 }
-            HeadingCell { Layout.fillWidth: true; text: qsTr("Name"); column: 0 }
-            HeadingCell { Layout.preferredWidth: 170; text: qsTr("Modified"); column: 1 }
-            HeadingCell { Layout.preferredWidth: 80; text: qsTr("Size"); column: 2; alignRight: true }
-            HeadingCell { Layout.preferredWidth: 170; text: qsTr("Type"); column: 3; visible: root.wide }
+            Item { Layout.preferredWidth: 20 }
+            HeadingCell { Layout.fillWidth: true; Layout.minimumWidth: 120; text: qsTr("Name"); column: 0 }
+            HeadingCell { Layout.preferredWidth: 152; text: qsTr("Modified"); column: 1; visible: root.showModified }
+            HeadingCell { Layout.preferredWidth: 78; text: qsTr("Size"); column: 2; alignRight: true; visible: root.showSize }
+            HeadingCell { Layout.preferredWidth: 150; text: qsTr("Type"); column: 3; visible: root.showType }
         }
         Rectangle {
             anchors.bottom: parent.bottom
@@ -94,17 +101,15 @@ FocusScope {
 
     ListView {
         id: list
-        objectName: "fileList"
+        objectName: root.paneIndex === 0 ? "fileList" : "secondaryFileList"
         anchors.top: headings.bottom
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.topMargin: 4
+        anchors.topMargin: 3
         clip: true
         model: root.folder
         boundsBehavior: Flickable.StopAtBounds
-        // Dragging on empty space selects, so the view doesn't also scroll
-        // under the pointer; the wheel and the scroll bar do the scrolling.
         interactive: false
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
@@ -113,56 +118,59 @@ FocusScope {
             onWheel: event => scroller.wheel(event)
         }
 
-        // A new folder's rows arrive one after another; later changes (a
-        // file added, removed, renamed) animate where they happen.
-        populate: Transition {
-            SequentialAnimation {
-                PauseAnimation { duration: Math.min(Math.max(0, ViewTransition.index), 16) * 18 }
-                ParallelAnimation {
-                    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 240; easing.type: Easing.OutCubic }
-                    NumberAnimation { property: "y"; from: ViewTransition.destination.y + 14; duration: 300; easing.type: Easing.OutCubic }
+        add: Transition {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 140; easing.type: Easing.OutCubic }
+        }
+        remove: Transition {
+            NumberAnimation { property: "opacity"; to: 0; duration: 110; easing.type: Easing.InCubic }
+        }
+        displaced: Transition {
+            NumberAnimation { properties: "x,y"; duration: 150; easing.type: Easing.OutCubic }
+        }
+
+        DropArea {
+            anchors.fill: parent
+            z: -1
+            onDropped: drop => {
+                if (drop.hasUrls) {
+                    const urls = []
+                    for (let i = 0; i < drop.urls.length; ++i)
+                        urls.push(drop.urls[i].toString())
+                    backend.dropPaths(urls, root.panePath, drop.proposedAction === Qt.CopyAction)
+                    drop.accept()
                 }
             }
         }
-        add: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 260; easing.type: Easing.OutBack }
-            }
-        }
-        remove: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; to: 0; duration: 160 }
-                NumberAnimation { property: "scale"; to: 0.94; duration: 160 }
-            }
-        }
-        displaced: Transition {
-            NumberAnimation { properties: "x,y"; duration: 240; easing.type: Easing.OutCubic }
-        }
 
-        // The empty space under the rows: a click there lets go of the
-        // selection, a right click asks for the folder's own menu.
         TapHandler {
             acceptedButtons: Qt.LeftButton
-            onTapped: { root.forceActiveFocus(); root.folder.clearSelection() }
+            onTapped: {
+                root.paneFocused(root.paneIndex)
+                root.forceActiveFocus()
+                root.folder.clearSelection()
+            }
         }
         TapHandler {
             acceptedButtons: Qt.RightButton
-            onTapped: { root.forceActiveFocus(); root.folder.clearSelection(); root.menuRequested(-1) }
+            onTapped: eventPoint => {
+                root.paneFocused(root.paneIndex)
+                root.forceActiveFocus()
+                root.folder.clearSelection()
+                const pt = list.mapToItem(null, eventPoint.position.x, eventPoint.position.y)
+                root.menuRequested(-1, pt.x, pt.y)
+            }
         }
         BandHandler { view: list; box: band; rowsIn: root.rowsIn; acceptedModifiers: Qt.NoModifier }
         BandHandler { view: list; box: band; rowsIn: root.rowsIn; acceptedModifiers: Qt.ControlModifier; additive: true }
 
-        // The box drawn while dragging; it lives in the content, so it
-        // scrolls with the rows.
         Rectangle {
             id: band
             visible: false
             z: 10
-            color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14)
+            color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.12)
             border.color: theme.accent
             border.width: 1
-            radius: Math.min(4, theme.radius)
+            radius: Math.min(4, theme.radius > 0 ? theme.radius : 3)
         }
 
         delegate: Item {
@@ -175,89 +183,210 @@ FocusScope {
             required property string modifiedText
             required property string typeText
             required property bool isDir
+            required property bool isLink
             required property bool selected
             required property bool hidden
+            required property bool cut
+            readonly property bool isRenaming: root.renamingPath !== "" && root.renamingPath === row.path
             width: ListView.view.width
             height: root.rowHeight
+
+            Item {
+                id: dragProxy
+                Drag.dragType: Drag.Automatic
+                Drag.supportedActions: Qt.MoveAction | Qt.CopyAction
+                Drag.active: !row.isRenaming && rowArea.drag.active
+                Drag.mimeData: ({ "text/uri-list": backend.uriListForPaths(row.selected ? root.folder.selectedPaths() : [row.path]) })
+            }
 
             Rectangle {
                 id: plate
                 anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
+                anchors.leftMargin: 6
+                anchors.rightMargin: 6
                 anchors.topMargin: 1
                 anchors.bottomMargin: 1
-                radius: Math.min(6, theme.radius)
-                color: row.selected ? theme.selected : (hover.hovered ? theme.hover : "transparent")
-                Behavior on color { ColorAnimation { duration: 110 } }
-                // A thin accent edge grows in on a selected row.
+                radius: Math.min(5, theme.radius > 0 ? theme.radius : 4)
+                color: rowDrop.containsDrag ? theme.selected
+                     : (row.selected ? theme.selected : (hover.hovered ? theme.hover : "transparent"))
+                border.color: rowDrop.containsDrag ? theme.accent : "transparent"
+                border.width: 1
+                Behavior on color { ColorAnimation { duration: 90 } }
+
                 Rectangle {
-                    width: 3
-                    height: row.selected ? parent.height - 14 : 0
+                    width: 2
+                    height: row.selected ? Math.max(0, parent.height - 12) : 0
                     anchors.verticalCenter: parent.verticalCenter
-                    radius: Math.min(2, theme.radius)
+                    radius: 1
                     color: theme.accent
-                    Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                    Behavior on height { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                 }
             }
+
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 22
-                anchors.rightMargin: 22
+                anchors.leftMargin: 18
+                anchors.rightMargin: 18
                 spacing: 12
-                opacity: row.hidden ? 0.55 : 1
+                opacity: row.cut ? 0.42 : (row.hidden ? 0.58 : 1)
+
                 FileIcon {
-                    Layout.preferredWidth: 22
-                    Layout.preferredHeight: 22
+                    Layout.preferredWidth: 20
+                    Layout.preferredHeight: 20
                     kind: row.kind
                     path: row.path
-                    scale: hover.hovered ? 1.1 : 1
-                    Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
+                    isLink: row.isLink
                 }
-                Label {
+
+                // Inline filename display or live rename input
+                Item {
                     Layout.fillWidth: true
-                    text: row.name
-                    elide: Text.ElideMiddle
-                    font.pixelSize: 14
+                    Layout.minimumWidth: 120
+                    Layout.fillHeight: true
+
+                    Label {
+                        visible: !row.isRenaming
+                        anchors.fill: parent
+                        verticalAlignment: Text.AlignVCenter
+                        text: row.name
+                        elide: Text.ElideMiddle
+                        font.pixelSize: 13
+                        font.weight: row.selected ? Font.Medium : Font.Normal
+                    }
+
+                    Loader {
+                        active: row.isRenaming
+                        anchors.fill: parent
+                        anchors.topMargin: 4
+                        anchors.bottomMargin: 4
+                        z: 5
+                        sourceComponent: Rectangle {
+                            id: editBox
+                            readonly property string err: backend.nameError(inlineInput.text, row.name)
+                            radius: Math.min(4, theme.radius > 0 ? theme.radius : 3)
+                            color: theme.background
+                            border.color: err !== "" ? theme.colors.red : theme.accent
+                            border.width: 1
+
+                            TextInput {
+                                id: inlineInput
+                                objectName: "inlineRenameField"
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 6
+                                verticalAlignment: TextInput.AlignVCenter
+                                color: theme.foreground
+                                selectionColor: theme.accent
+                                selectedTextColor: theme.accentForeground
+                                font.pixelSize: 13
+                                clip: true
+                                selectByMouse: true
+                                text: row.name
+                                property bool committed: false
+                                property bool hadFocus: false
+                                Component.onCompleted: Qt.callLater(function() {
+                                    if (!inlineInput)
+                                        return
+                                    inlineInput.forceActiveFocus()
+                                    const dot = row.name.lastIndexOf(".")
+                                    inlineInput.select(0, (!row.isDir && dot > 0) ? dot : row.name.length)
+                                })
+                                function finish(commit) {
+                                    if (committed)
+                                        return
+                                    committed = true
+                                    if (commit && editBox.err === "" && text.trim() !== row.name)
+                                        backend.rename(row.path, text.trim())
+                                    root.renameFinished()
+                                }
+                                onAccepted: finish(true)
+                                Keys.onEscapePressed: finish(false)
+                                onActiveFocusChanged: {
+                                    if (activeFocus)
+                                        hadFocus = true
+                                    else if (hadFocus)
+                                        finish(true)
+                                }
+                            }
+                        }
+                    }
                 }
+
                 Label {
-                    Layout.preferredWidth: 170
+                    visible: root.showModified
+                    Layout.preferredWidth: 152
                     text: row.modifiedText
                     elide: Text.ElideRight
-                    font.pixelSize: 13
+                    font.family: theme.monoFont
+                    font.pixelSize: 12
                     color: theme.dim
                 }
                 Label {
-                    Layout.preferredWidth: 80
+                    visible: root.showSize
+                    Layout.preferredWidth: 78
                     text: row.sizeText
                     horizontalAlignment: Text.AlignRight
-                    font.pixelSize: 13
+                    font.family: theme.monoFont
+                    font.pixelSize: 12
                     color: theme.dim
                 }
                 Label {
-                    visible: root.wide
-                    Layout.preferredWidth: 170
+                    visible: root.showType
+                    Layout.preferredWidth: 150
                     text: row.typeText
                     elide: Text.ElideRight
-                    font.pixelSize: 13
+                    font.pixelSize: 12
                     color: theme.dim
                 }
             }
+
             HoverHandler { id: hover }
-            MouseArea {
+            DropArea {
+                id: rowDrop
                 anchors.fill: parent
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                enabled: row.isDir
+                onDropped: drop => {
+                    if (drop.hasUrls && row.isDir) {
+                        const urls = []
+                        for (let i = 0; i < drop.urls.length; ++i)
+                            urls.push(drop.urls[i].toString())
+                        backend.dropPaths(urls, row.path, drop.proposedAction === Qt.CopyAction)
+                        drop.accept()
+                    }
+                }
+            }
+            MouseArea {
+                id: rowArea
+                anchors.fill: parent
+                enabled: !row.isRenaming
+                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                drag.target: dragProxy
+                drag.threshold: 10
                 onPressed: mouse => {
+                    root.paneFocused(root.paneIndex)
                     root.forceActiveFocus()
                     if (mouse.button === Qt.RightButton) {
                         if (!row.selected)
                             root.folder.select(row.index, 0)
-                        root.menuRequested(row.index)
-                    } else {
-                        root.folder.select(row.index, root.modifiersOf(mouse))
+                    } else if (mouse.button === Qt.MiddleButton) {
+                        if (row.isDir)
+                            backend.newTab(row.path)
+                    } else if (mouse.button === Qt.LeftButton) {
+                        const mod = root.modifiersOf(mouse)
+                        if (!(mod === 0 && row.selected && root.folder.selectedCount > 1))
+                            root.folder.select(row.index, mod)
                     }
                 }
-                onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) backend.activate(row.index) }
+                onClicked: mouse => {
+                    if (mouse.button === Qt.RightButton) {
+                        const pt = rowArea.mapToItem(null, mouse.x, mouse.y)
+                        root.menuRequested(row.index, pt.x, pt.y)
+                    } else if (mouse.button === Qt.LeftButton && root.modifiersOf(mouse) === 0
+                            && row.selected && root.folder.selectedCount > 1) {
+                        root.folder.select(row.index, 0)
+                    }
+                }
+                onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) backend.activateInPane(root.paneIndex, row.index) }
             }
         }
     }
@@ -272,6 +401,10 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        if (root.renamingPath !== "") {
+            event.accepted = false
+            return
+        }
         const extend = (event.modifiers & Qt.ShiftModifier) !== 0
         const page = Math.max(1, Math.floor(list.height / root.rowHeight) - 1)
         switch (event.key) {
@@ -284,7 +417,6 @@ FocusScope {
         case Qt.Key_Return:
         case Qt.Key_Enter: backend.openSelected(); break
         default:
-            // Typing letters jumps to the file that starts with them.
             if (event.text.length > 0 && event.text.charCodeAt(0) >= 32
                     && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
                 root.folder.typeAhead(event.text)
