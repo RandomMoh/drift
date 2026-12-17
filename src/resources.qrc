@@ -8,10 +8,15 @@
         <file alias="PlacesPane.qml">PlacesPane.qml</file>
         <file alias="FileList.qml">FileList.qml</file>
         <file alias="FileGrid.qml">FileGrid.qml</file>
+        <file alias="PreviewPane.qml">PreviewPane.qml</file>
         <file alias="SmoothScroller.qml">SmoothScroller.qml</file>
         <file alias="BandHandler.qml">BandHandler.qml</file>
         <file alias="NameDialog.qml">NameDialog.qml</file>
+        <file alias="BatchRenameDialog.qml">BatchRenameDialog.qml</file>
         <file alias="PropertiesDialog.qml">PropertiesDialog.qml</file>
+        <file alias="OpenWithDialog.qml">OpenWithDialog.qml</file>
+        <file alias="SearchOverlay.qml">SearchOverlay.qml</file>
+        <file alias="CommandPalette.qml">CommandPalette.qml</file>
         <file alias="drift.svg">../share/drift.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
