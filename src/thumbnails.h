@@ -2,11 +2,16 @@
 
 #include <QQuickImageProvider>
 
-// Previews of pictures for the icon view, made on a worker thread and scaled
-// while they are decoded. The id is the file's path, base64url-encoded, so
-// any name survives being part of a URL.
+// Previews of images, videos, and PDFs for the icon view and inspector.
+// Runs off the GUI thread and caches PNG thumbnails per the FreeDesktop
+// Thumbnail Spec (~/.cache/thumbnails/normal/).
 class ThumbnailProvider : public QQuickImageProvider {
 public:
-    ThumbnailProvider() : QQuickImageProvider(QQuickImageProvider::Image, ForceAsynchronousImageLoading) {}
+    explicit ThumbnailProvider(const QString &cacheDir = {});
     QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override;
+
+    static QString cachePathFor(const QString &filePath, const QString &cacheDir = {});
+
+private:
+    QString m_cacheDir;
 };
