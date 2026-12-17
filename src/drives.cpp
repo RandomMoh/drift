@@ -6,8 +6,10 @@
 #include <QDBusMetaType>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDir>
 #include <QFileInfo>
 #include <QLocale>
+#include <QProcess>
 #include <QStorageInfo>
 
 namespace {
@@ -17,6 +19,27 @@ const QString kBlock = QStringLiteral("org.freedesktop.UDisks2.Block");
 const QString kFilesystem = QStringLiteral("org.freedesktop.UDisks2.Filesystem");
 const QString kLoop = QStringLiteral("org.freedesktop.UDisks2.Loop");
 
+QString gvfsLabel(const QString &dirName) {
+    // e.g. "sftp:host=server.local,user=moh" -> "server.local (sftp)"
+    const qsizetype colon = dirName.indexOf(':');
+    if (colon <= 0)
+        return dirName;
+    const QString scheme = dirName.left(colon);
+    const QString rest = dirName.mid(colon + 1);
+    QString host, share;
+    for (const QString &part : rest.split(',', Qt::SkipEmptyParts)) {
+        if (part.startsWith(QLatin1String("host=")))
+            host = part.mid(5);
+        else if (part.startsWith(QLatin1String("share=")))
+            share = part.mid(6);
+    }
+    if (!host.isEmpty() && !share.isEmpty())
+        return QStringLiteral("%1/%2 (%3)").arg(host, share, scheme);
+    if (!host.isEmpty())
+        return QStringLiteral("%1 (%2)").arg(host, scheme);
+    return dirName;
+}
+
 } // namespace
 
 Drives::Drives(bool useSystemBus, QObject *parent) : QAbstractListModel(parent), m_bus(useSystemBus) {
@@ -25,6 +48,14 @@ Drives::Drives(bool useSystemBus, QObject *parent) : QAbstractListModel(parent),
     connect(&m_debounce, &QTimer::timeout, this, &Drives::refresh);
     if (!m_bus)
         return;
+
+    const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (!runtime.isEmpty()) {
+        m_gvfsDir = runtime + QStringLiteral("/gvfs");
+        if (QFileInfo(m_gvfsDir).isDir())
+            m_gvfsWatcher.addPath(m_gvfsDir);
+        connect(&m_gvfsWatcher, &QFileSystemWatcher::directoryChanged, this, &Drives::refreshNetwork);
+    }
 
     qDBusRegisterMetaType<InterfaceMap>();
     qDBusRegisterMetaType<ObjectMap>();
@@ -53,21 +84,17 @@ QVariant Drives::data(const QModelIndex &index, int role) const {
     case NameRole: return v.name;
     case DeviceRole: return v.device;
     case SizeTextRole: return QLocale().formattedDataSize(v.size, 1, QLocale::DataSizeSIFormat);
-    case FreeTextRole: {
-        if (v.mountPath.isEmpty())
-            return QString();
-        const QStorageInfo info(v.mountPath);
-        return QLocale().formattedDataSize(info.bytesAvailable(), 1, QLocale::DataSizeSIFormat);
-    }
+    case FreeTextRole:
+        return (v.mountPath.isEmpty() || v.freeBytes < 0)
+                   ? QString()
+                   : QLocale().formattedDataSize(v.freeBytes, 1, QLocale::DataSizeSIFormat);
     case MountedRole: return !v.mountPath.isEmpty();
     case MountPathRole: return v.mountPath;
     case FsTypeRole: return v.fsType;
-    case UsedRole: {
-        if (v.mountPath.isEmpty())
+    case UsedRole:
+        if (v.mountPath.isEmpty() || v.totalBytes <= 0 || v.freeBytes < 0)
             return -1.0;
-        const QStorageInfo info(v.mountPath);
-        return info.bytesTotal() > 0 ? 1.0 - double(info.bytesAvailable()) / double(info.bytesTotal()) : -1.0;
-    }
+        return 1.0 - double(v.freeBytes) / double(v.totalBytes);
     case BusyRole: return v.busy;
     }
     return {};
@@ -97,8 +124,6 @@ QList<Drives::Volume> Drives::parse(const ObjectMap &objects, const QHash<QStrin
 
         Volume v;
         v.object = it.key().path();
-        // The device node, as UDisks2 gives it (a NUL-terminated byte array). Its
-        // object path escapes characters, so dm-0 is spelled dm_2d0 there.
         v.device = QString::fromUtf8(block.value("Device").toByteArray()).section(QChar(0), 0, 0);
         if (v.device.isEmpty())
             v.device = "/dev/" + v.object.section('/', -1);
@@ -117,7 +142,30 @@ QList<Drives::Volume> Drives::parse(const ObjectMap &objects, const QHash<QStrin
     return volumes;
 }
 
+QVariantList Drives::parseGvfsDir(const QString &gvfsDir) {
+    QVariantList list;
+    if (gvfsDir.isEmpty() || !QFileInfo(gvfsDir).isDir())
+        return list;
+    const auto entries = QDir(gvfsDir).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QFileInfo &fi : entries) {
+        list << QVariantMap{
+            {QStringLiteral("name"), gvfsLabel(fi.fileName())},
+            {QStringLiteral("path"), fi.filePath()},
+        };
+    }
+    return list;
+}
+
+void Drives::refreshNetwork() {
+    const QVariantList next = parseGvfsDir(m_gvfsDir);
+    if (next != m_networkMounts) {
+        m_networkMounts = next;
+        emit networkMountsChanged();
+    }
+}
+
 void Drives::refresh() {
+    refreshNetwork();
     if (!m_bus || !QDBusConnection::systemBus().isConnected())
         return;
     auto message = QDBusMessage::createMethodCall(kService, QStringLiteral("/org/freedesktop/UDisks2"),
@@ -129,17 +177,25 @@ void Drives::refresh() {
         if (reply.isError())
             return;
         QHash<QString, QStringList> mounts;
+        QHash<QString, QPair<qint64, qint64>> spaceByMount;
         for (const QStorageInfo &info : QStorageInfo::mountedVolumes()) {
-            // /dev/mapper/name and /dev/dm-0 are one device: compare the real node.
             const QString device = QString::fromUtf8(info.device());
             const QString real = QFileInfo(device).canonicalFilePath();
             mounts[real.isEmpty() ? device : real] << info.rootPath();
+            if (info.isValid())
+                spaceByMount.insert(info.rootPath(), {info.bytesAvailable(), info.bytesTotal()});
         }
         QList<Volume> next = parse(reply.value(), mounts);
-        // A volume being mounted keeps its busy mark through the refresh.
         for (Volume &v : next) {
             const int old = rowOf(v.object);
             v.busy = old >= 0 && m_volumes.at(old).busy;
+            if (!v.mountPath.isEmpty()) {
+                const auto it = spaceByMount.constFind(v.mountPath);
+                if (it != spaceByMount.constEnd()) {
+                    v.freeBytes = it.value().first;
+                    v.totalBytes = it.value().second;
+                }
+            }
         }
         setVolumes(next);
     });
@@ -180,7 +236,6 @@ void Drives::open(int row) {
     setBusy(v.object, true);
     auto message = QDBusMessage::createMethodCall(kService, v.object, kFilesystem, QStringLiteral("Mount"));
     message << QVariantMap();
-    // The password prompt can take a while: wait up to five minutes for it.
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(message, 300000), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, object = v.object](QDBusPendingCallWatcher *w) {
         w->deleteLater();
@@ -202,19 +257,34 @@ void Drives::unmount(int row) {
     auto message = QDBusMessage::createMethodCall(kService, v.object, kFilesystem, QStringLiteral("Unmount"));
     message << QVariantMap();
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(message, 300000), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, object = v.object](QDBusPendingCallWatcher *w) {
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, object = v.object, mountPath = v.mountPath](QDBusPendingCallWatcher *w) {
         w->deleteLater();
         const QDBusPendingReply<> reply = *w;
         setBusy(object, false);
         if (reply.isError())
             emit failed(reply.error().message());
+        else
+            emit unmounted(mountPath);
         refresh();
     });
 }
 
+void Drives::unmountNetwork(const QString &mountPath) {
+    if (mountPath.isEmpty())
+        return;
+    auto *proc = new QProcess(this);
+    connect(proc, &QProcess::finished, this, [this, proc, mountPath](int code) {
+        if (code != 0)
+            emit failed(tr("Couldn't unmount %1.").arg(QFileInfo(mountPath).fileName()));
+        else
+            emit unmounted(mountPath);
+        proc->deleteLater();
+        refreshNetwork();
+    });
+    proc->start(QStringLiteral("gio"), {QStringLiteral("mount"), QStringLiteral("-u"), mountPath});
+}
+
 void Drives::onBusSignal(const QDBusMessage &message) {
-    // Properties change all the time (temperatures, statistics); only a
-    // volume's own interfaces matter.
     if (message.member() == QLatin1String("PropertiesChanged")) {
         const QString interface = message.arguments().value(0).toString();
         if (!interface.endsWith(".Filesystem") && !interface.endsWith(".Block") && !interface.endsWith(".Partition"))
