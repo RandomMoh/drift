@@ -1,27 +1,30 @@
 import QtQuick
 import QtQuick.Controls
 
-// A flat button with a drawn icon: quiet until the pointer is over it.
+// A quiet utilitarian icon button: crisp surface shift on hover, subtle press
+// compression, zero gimmicky icon bounce.
 Item {
     id: root
     property string glyph
     property string tip
-    // The one that is on, among a few (the current view).
     property bool active: false
-    property int iconSize: 20
+    property int iconSize: 17
     signal clicked()
 
-    implicitWidth: 36
-    implicitHeight: 36
-    opacity: enabled ? 1 : 0.35
+    implicitWidth: 32
+    implicitHeight: 32
+    opacity: enabled ? 1 : 0.32
     Accessible.role: Accessible.Button
     Accessible.name: root.tip
     Accessible.onPressAction: root.clicked()
 
     Rectangle {
         anchors.fill: parent
-        radius: Math.min(6, theme.radius)
-        color: root.active ? theme.selected : (area.pressed ? theme.line : (area.containsMouse ? theme.hover : "transparent"))
+        radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
+        color: root.active ? theme.selected
+             : (area.pressed ? theme.line : (area.containsMouse ? theme.hover : "transparent"))
+        border.color: root.active ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.4) : "transparent"
+        border.width: 1
         Behavior on color { ColorAnimation { duration: 100 } }
     }
     Glyph {
@@ -29,10 +32,10 @@ Item {
         width: root.iconSize
         height: root.iconSize
         name: root.glyph
-        color: root.active ? theme.accent : theme.foreground
-        scale: area.pressed ? 0.86 : (area.containsMouse ? 1.08 : 1)
-        Behavior on color { ColorAnimation { duration: 140 } }
-        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        color: root.active ? theme.accent : (area.containsMouse ? theme.foreground : theme.dim)
+        scale: area.pressed ? 0.94 : 1
+        Behavior on color { ColorAnimation { duration: 100 } }
+        Behavior on scale { NumberAnimation { duration: 75; easing.type: Easing.OutQuad } }
     }
     MouseArea {
         id: area
@@ -41,6 +44,6 @@ Item {
         onClicked: root.clicked()
     }
     ToolTip.visible: area.containsMouse && root.tip !== ""
-    ToolTip.delay: 600
+    ToolTip.delay: 750
     ToolTip.text: root.tip
 }

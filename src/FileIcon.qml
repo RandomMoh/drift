@@ -1,32 +1,85 @@
 import QtQuick
 
-// What a row or tile shows for a file: a drawn icon for its kind, and for a
-// picture its own preview once that has loaded.
+// Semantic file icon that uses Omarchy's palette, shows thumbnails in a crisp
+// frame when requested, and marks symbolic links with a compact arrow badge.
 Item {
     id: root
     property string kind: "file"
     property string path
     property bool preview: false
+    property bool isLink: false
+
+    function tintFor(k) {
+        switch (k) {
+        case "folder": return theme.accent
+        case "code": return theme.colors.blue || theme.dim
+        case "text": return theme.colors.cyan || theme.dim
+        case "image": return theme.colors.magenta || theme.dim
+        case "audio": return theme.colors.green || theme.dim
+        case "video": return theme.colors.orange || theme.dim
+        case "archive": return theme.colors.yellow || theme.dim
+        case "exec": return theme.colors.green || theme.dim
+        default: return theme.dim
+        }
+    }
+
+    readonly property color tint: tintFor(root.kind)
+    readonly property bool thumbCapable: root.preview && root.path !== ""
+                                         && (root.kind === "image" || root.kind === "video"
+                                             || root.path.toLowerCase().endsWith(".pdf"))
+    readonly property bool hasThumb: previewImage.status === Image.Ready
 
     Glyph {
         anchors.fill: parent
-        // A loaded preview stands in for the drawn picture icon.
-        visible: preview.status !== Image.Ready
+        visible: !root.hasThumb
         name: root.kind
-        color: root.kind === "folder" ? theme.accent : theme.dim
-        fill: root.kind === "folder" ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.18) : "transparent"
-        strokeWidth: root.width > 40 ? 1.25 : 1.75
+        color: root.tint
+        fill: root.kind === "folder"
+              ? Qt.rgba(root.tint.r, root.tint.g, root.tint.b, theme.light ? 0.14 : 0.16)
+              : (root.kind === "file" ? "transparent" : Qt.rgba(root.tint.r, root.tint.g, root.tint.b, 0.08))
+        strokeWidth: root.width > 40 ? 1.35 : 1.65
     }
-    Image {
-        id: preview
+
+    Rectangle {
         anchors.fill: parent
-        anchors.margins: 2
-        visible: status === Image.Ready
-        asynchronous: true
-        fillMode: Image.PreserveAspectFit
-        sourceSize: Qt.size(width * 2, height * 2)
-        source: root.preview && root.kind === "image" ? backend.thumbSource(root.path) : ""
-        opacity: status === Image.Ready ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 180 } }
+        visible: root.hasThumb
+        radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
+        color: theme.elevated
+        border.color: theme.borderSubtle
+        border.width: 1
+        clip: true
+        opacity: root.hasThumb ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
+
+        Image {
+            id: previewImage
+            anchors.fill: parent
+            anchors.margins: 2
+            asynchronous: true
+            fillMode: Image.PreserveAspectFit
+            sourceSize: Qt.size(Math.max(64, width * 2), Math.max(64, height * 2))
+            source: root.thumbCapable ? backend.thumbSource(root.path) : ""
+        }
+    }
+
+    // Compact symlink indicator at bottom-right.
+    Rectangle {
+        visible: root.isLink
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        width: root.width > 40 ? 16 : 11
+        height: width
+        radius: width / 2
+        color: theme.elevated
+        border.color: theme.line
+        border.width: 1
+        Glyph {
+            anchors.centerIn: parent
+            width: parent.width - 4
+            height: width
+            name: "link"
+            color: theme.foreground
+            strokeWidth: 2.2
+        }
     }
 }

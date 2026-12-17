@@ -1,15 +1,14 @@
 import QtQuick
 
-// Scrolling that glides: a wheel notch eases the view to where it should be
-// instead of jumping there, and a touchpad's own fine movement passes straight
-// through. Also used to bring a row into sight when the keyboard moves to it.
+// Scrolling that glides smoothly without sluggish lag: wheel notches ease
+// crisply into place, touchpad fine deltas pass straight through.
 QtObject {
     id: root
     required property Flickable view
     property NumberAnimation anim: NumberAnimation {
         target: root.view
         property: "contentY"
-        duration: 200
+        duration: 140
         easing.type: Easing.OutCubic
     }
 
@@ -30,7 +29,6 @@ QtObject {
             view.contentY = limit(view.contentY - event.pixelDelta.y)
             return
         }
-        // Several notches in a row add up rather than restart.
         const from = anim.running ? anim.to : view.contentY
         glideTo(from - event.angleDelta.y * 0.95)
     }
