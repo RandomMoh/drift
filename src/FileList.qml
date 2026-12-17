@@ -106,12 +106,14 @@ FocusScope {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.topMargin: 3
+        topMargin: 3
         clip: true
         model: root.folder
         boundsBehavior: Flickable.StopAtBounds
         interactive: false
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        // Bottom breathing room so even full folders always have empty clickable space.
+        footer: Item { width: list.width; height: 72 }
+        ScrollBar.vertical: DriftScrollBar {}
 
         WheelHandler {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -144,19 +146,28 @@ FocusScope {
 
         TapHandler {
             acceptedButtons: Qt.LeftButton
-            onTapped: {
-                root.paneFocused(root.paneIndex)
-                root.forceActiveFocus()
-                root.folder.clearSelection()
+            onTapped: eventPoint => {
+                const posX = eventPoint.position.x + list.contentX
+                const posY = eventPoint.position.y + list.contentY
+                const idx = list.indexAt(posX, posY)
+                const inGutter = eventPoint.position.x < 6 || eventPoint.position.x > list.width - 6
+                if (idx < 0 || inGutter) {
+                    root.paneFocused(root.paneIndex)
+                    root.forceActiveFocus()
+                    root.folder.clearSelection()
+                }
             }
         }
-        TapHandler {
+        MouseArea {
+            id: emptyRightClick
+            anchors.fill: parent
+            z: -1
             acceptedButtons: Qt.RightButton
-            onTapped: eventPoint => {
+            onClicked: mouse => {
                 root.paneFocused(root.paneIndex)
                 root.forceActiveFocus()
                 root.folder.clearSelection()
-                const pt = list.mapToItem(null, eventPoint.position.x, eventPoint.position.y)
+                const pt = emptyRightClick.mapToItem(null, mouse.x, mouse.y)
                 root.menuRequested(-1, pt.x, pt.y)
             }
         }
@@ -357,7 +368,7 @@ FocusScope {
             }
             MouseArea {
                 id: rowArea
-                anchors.fill: parent
+                anchors.fill: plate
                 enabled: !row.isRenaming
                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                 drag.target: dragProxy

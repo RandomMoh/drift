@@ -32,6 +32,23 @@ FocusScope {
 
     SmoothScroller { id: scroller; view: grid }
 
+    // Outer margin empty-space click/right-click outside GridView's 8px inset.
+    MouseArea {
+        id: rootEmptyClick
+        anchors.fill: parent
+        z: -2
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: mouse => {
+            root.paneFocused(root.paneIndex)
+            root.forceActiveFocus()
+            root.folder.clearSelection()
+            if (mouse.button === Qt.RightButton) {
+                const pt = rootEmptyClick.mapToItem(null, mouse.x, mouse.y)
+                root.menuRequested(-1, pt.x, pt.y)
+            }
+        }
+    }
+
     GridView {
         id: grid
         objectName: root.paneIndex === 0 ? "fileGrid" : "secondaryFileGrid"
@@ -45,7 +62,8 @@ FocusScope {
         readonly property int columns: Math.max(1, Math.floor(width / targetCell))
         cellWidth: Math.floor(width / columns)
         cellHeight: targetCell + 14
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        footer: Item { width: grid.width; height: 72 }
+        ScrollBar.vertical: DriftScrollBar {}
 
         WheelHandler {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -78,19 +96,30 @@ FocusScope {
 
         TapHandler {
             acceptedButtons: Qt.LeftButton
-            onTapped: {
-                root.paneFocused(root.paneIndex)
-                root.forceActiveFocus()
-                root.folder.clearSelection()
+            onTapped: eventPoint => {
+                const cx = eventPoint.position.x + grid.contentX
+                const cy = eventPoint.position.y + grid.contentY
+                const idx = grid.indexAt(cx, cy)
+                const localX = cx % grid.cellWidth
+                const localY = cy % grid.cellHeight
+                const inSeam = localX < 5 || localX > grid.cellWidth - 5 || localY < 5 || localY > grid.cellHeight - 5
+                if (idx < 0 || inSeam) {
+                    root.paneFocused(root.paneIndex)
+                    root.forceActiveFocus()
+                    root.folder.clearSelection()
+                }
             }
         }
-        TapHandler {
+        MouseArea {
+            id: gridEmptyRight
+            anchors.fill: parent
+            z: -1
             acceptedButtons: Qt.RightButton
-            onTapped: eventPoint => {
+            onClicked: mouse => {
                 root.paneFocused(root.paneIndex)
                 root.forceActiveFocus()
                 root.folder.clearSelection()
-                const pt = grid.mapToItem(null, eventPoint.position.x, eventPoint.position.y)
+                const pt = gridEmptyRight.mapToItem(null, mouse.x, mouse.y)
                 root.menuRequested(-1, pt.x, pt.y)
             }
         }
@@ -131,8 +160,9 @@ FocusScope {
             }
 
             Rectangle {
+                id: tilePlate
                 anchors.fill: parent
-                anchors.margins: 3
+                anchors.margins: 5
                 radius: Math.min(7, theme.radius > 0 ? theme.radius : 5)
                 color: tileDrop.containsDrag ? theme.selected
                      : (tile.selected ? theme.selected : (hover.hovered ? theme.hover : "transparent"))
@@ -240,7 +270,7 @@ FocusScope {
             }
             MouseArea {
                 id: tileArea
-                anchors.fill: parent
+                anchors.fill: tilePlate
                 enabled: !tile.isRenaming
                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                 drag.target: dragProxy

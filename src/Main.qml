@@ -1229,7 +1229,7 @@ ApplicationWindow {
             interactive: contentHeight + dm.topPadding + dm.bottomPadding > win.height - 16
             clip: true
             currentIndex: dm.currentIndex
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: DriftScrollBar {}
         }
     }
 
@@ -1247,6 +1247,7 @@ ApplicationWindow {
         rightPadding: 10
         topPadding: 0
         bottomPadding: 0
+        indicator: Item { implicitWidth: 0; implicitHeight: 0 }
         opacity: enabled ? 1 : 0.38
 
         readonly property bool lit: enabled && (hovered || highlighted)
@@ -1831,7 +1832,7 @@ ApplicationWindow {
             contentHeight: helpCol.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: DriftScrollBar {}
 
             ColumnLayout {
                 id: helpCol

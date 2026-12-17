@@ -1094,6 +1094,37 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!fileMenu->property("visible").toBool());
 
+        // Right-clicking empty space deselects and opens folderMenu (with "Open terminal here").
+        auto *folderMenu = window->findChild<QObject *>("folderMenu");
+        QVERIFY(folderMenu);
+        QVERIFY(model->selectedCount() > 0);
+        QTest::mouseClick(window, Qt::RightButton, {}, list->mapToScene(QPointF(260, list->height() - 24)).toPoint());
+        QTRY_VERIFY(folderMenu->property("opened").toBool());
+        QCOMPARE(model->selectedCount(), 0);
+        if (qEnvironmentVariableIsSet("DRIFT_FOLDER_MENU_SHOT")) {
+            QTest::qWait(150);
+            window->grabWindow().save(qEnvironmentVariable("DRIFT_FOLDER_MENU_SHOT"));
+        }
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!folderMenu->property("visible").toBool());
+
+        // Same empty-space left-click deselect and right-click folderMenu in Grid view.
+        QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
+        QQuickItem *grid = nullptr;
+        QTRY_VERIFY((grid = item(window->contentItem(), "fileGrid")));
+        model->select(0, 0);
+        QCOMPARE(model->selectedCount(), 1);
+        QTest::mouseClick(window, Qt::LeftButton, {}, grid->mapToScene(QPointF(260, grid->height() - 24)).toPoint());
+        QTRY_COMPARE(model->selectedCount(), 0);
+        model->select(0, 0);
+        QTest::mouseClick(window, Qt::RightButton, {}, grid->mapToScene(QPointF(260, grid->height() - 24)).toPoint());
+        QTRY_VERIFY(folderMenu->property("opened").toBool());
+        QCOMPARE(model->selectedCount(), 0);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!folderMenu->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_1, Qt::ControlModifier);
+        QTRY_VERIFY((list = item(window->contentItem(), "fileList")));
+
         // On a short tiled window, the right-click menu clamps inside the viewport.
         window->resize(520, 340);
         QTest::qWait(120);
