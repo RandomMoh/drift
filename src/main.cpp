@@ -1,8 +1,12 @@
 // drift — a point-and-click file manager that follows the Omarchy theme.
 
+#include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QKeySequence>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -18,24 +22,44 @@
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("drift");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion("0.2.0");
 
-    // Matches the window to drift.desktop, so the compositor (Wayland app_id)
-    // and the launcher pick up the installed icon. The compiled-in copy covers
-    // a run from build/, and needs qt6-svg's icon engine.
     app.setDesktopFileName("drift");
     app.setWindowIcon(QIcon::fromTheme("drift", QIcon(":/drift.svg")));
 
     QQuickStyle::setStyle("Material");
 
-    // Installed before anything is translated, and every qsTr() binding is
-    // re-evaluated when the Omarchy language changes.
+    const QStringList args = app.arguments().mid(1);
+    const bool forceNewWindow = args.contains(QStringLiteral("--new-window"));
+    QString startArg;
+    for (const QString &a : args) {
+        if (!a.startsWith(QLatin1Char('-'))) {
+            startArg = a;
+            break;
+        }
+    }
+
+    const bool lookMode = !qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT").isEmpty();
+    const QString serverName = QStringLiteral("drift-instance-") + qEnvironmentVariable("USER", QStringLiteral("default"));
+
+    // Route launches to an existing Drift window as a new tab unless --new-window is given.
+    if (!lookMode && !forceNewWindow) {
+        QLocalSocket client;
+        client.connectToServer(serverName);
+        if (client.waitForConnected(150)) {
+            const QString resolved = startArg.isEmpty() ? QString() : QFileInfo(startArg).absoluteFilePath();
+            client.write(resolved.toUtf8() + '\n');
+            client.flush();
+            client.waitForBytesWritten(300);
+            return 0;
+        }
+    }
+
     Translator translator;
     app.installTranslator(&translator);
 
     Theme theme;
-    // `drift /some/folder` opens there; anything else opens home.
-    Backend backend({}, app.arguments().value(1));
+    Backend backend({}, startArg);
 
     QQmlApplicationEngine engine;
     engine.addImageProvider("thumb", new ThumbnailProvider);
@@ -47,10 +71,29 @@ int main(int argc, char *argv[]) {
     if (engine.rootObjects().isEmpty())
         return 1;
 
-    // `omarchy agent look app` runs the app offscreen with these set, to see
-    // the window without a display: size it to OMARCHY_LOOK_SIZE when given,
-    // press the keys in OMARCHY_LOOK_KEYS through the window's Shortcuts,
-    // save it once it has settled, and quit.
+    QLocalServer ipcServer;
+    if (!lookMode && !forceNewWindow) {
+        QLocalServer::removeServer(serverName);
+        if (ipcServer.listen(serverName)) {
+            QObject::connect(&ipcServer, &QLocalServer::newConnection, &app, [&ipcServer, &backend, &engine] {
+                while (auto *sock = ipcServer.nextPendingConnection()) {
+                    QObject::connect(sock, &QLocalSocket::readyRead, sock, [sock, &backend, &engine] {
+                        const QString target = QString::fromUtf8(sock->readLine()).trimmed();
+                        if (!target.isEmpty() && QFileInfo(target).isDir())
+                            backend.newTab(target);
+                        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
+                            window->raise();
+                            window->requestActivate();
+                        }
+                        sock->disconnectFromServer();
+                    });
+                    QObject::connect(sock, &QLocalSocket::disconnected, sock, &QObject::deleteLater);
+                }
+            });
+        }
+    }
+
+    // `omarchy agent look app` runs the app offscreen with these set.
     if (const QString shot = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT"); !shot.isEmpty()) {
         const QStringList size = qEnvironmentVariable("OMARCHY_LOOK_SIZE").split('x');
         if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()); window && size.size() == 2)
