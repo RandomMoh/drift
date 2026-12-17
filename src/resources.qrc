@@ -4,6 +4,7 @@
         <file alias="Glyph.qml">Glyph.qml</file>
         <file alias="IconButton.qml">IconButton.qml</file>
         <file alias="FileIcon.qml">FileIcon.qml</file>
+        <file alias="DriftScrollBar.qml">DriftScrollBar.qml</file>
         <file alias="PathBar.qml">PathBar.qml</file>
         <file alias="PlacesPane.qml">PlacesPane.qml</file>
         <file alias="FileList.qml">FileList.qml</file>

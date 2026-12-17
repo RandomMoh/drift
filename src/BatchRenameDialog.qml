@@ -171,7 +171,7 @@ Dialog {
                 clip: true
                 model: dlg.previewRows
                 spacing: 2
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: DriftScrollBar {}
 
                 delegate: RowLayout {
                     required property var modelData

@@ -144,7 +144,7 @@ Dialog {
             clip: true
             model: dlg.filteredApps
             spacing: 2
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: DriftScrollBar {}
 
             delegate: Rectangle {
                 id: appRow

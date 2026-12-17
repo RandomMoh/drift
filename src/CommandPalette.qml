@@ -179,7 +179,7 @@ Popup {
             model: pop.filtered
             currentIndex: pop.selectedIndex
             spacing: 2
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: DriftScrollBar {}
 
             delegate: Rectangle {
                 id: cmdRow

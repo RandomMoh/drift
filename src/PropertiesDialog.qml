@@ -60,7 +60,7 @@ Dialog {
         contentHeight: propCol.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: DriftScrollBar {}
 
         ColumnLayout {
             id: propCol

@@ -155,7 +155,7 @@ Rectangle {
         contentHeight: column.implicitHeight + 12
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: DriftScrollBar {}
 
         Rectangle {
             id: pill
