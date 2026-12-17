@@ -1,16 +1,47 @@
 #pragma once
 
 #include <QString>
+#include <atomic>
+#include <functional>
 
-// File work that has no window: it runs on a worker thread, never overwrites
-// anything, and says what went wrong in words a person can read.
+// File work that has no window: runs on a worker thread, supports chunked
+// progress reporting and cancellation, preserves relative symlinks, and
+// reports errors in plain words.
 namespace FileOps {
+
+enum class ConflictPolicy {
+    KeepBoth = 0,
+    Replace = 1,
+    Skip = 2,
+};
+
+struct TransferControl {
+    std::atomic_bool *cancelled = nullptr;
+    std::function<void(qint64 bytesDelta, const QString &currentFile)> onProgress;
+    ConflictPolicy conflict = ConflictPolicy::KeepBoth;
+
+    bool isCancelled() const { return cancelled && cancelled->load(std::memory_order_relaxed); }
+};
+
+struct MeasureResult {
+    qint64 bytes = 0;
+    int items = 0;
+    bool cancelled = false;
+};
+
+// Joins directory and entry name without producing "//name" at "/".
+QString joinPath(const QString &directory, const QString &name);
 
 // `name` when it is free in `directory`, else "name (copy).ext", "name (copy 2).ext".
 QString uniqueName(const QString &directory, const QString &name, bool isDir);
 
+// Recursively sums file sizes and item count under `path`.
+MeasureResult measurePath(const QString &path, std::atomic_bool *cancelled = nullptr);
+
 bool copyEntry(const QString &source, const QString &target, QString *error);
+bool copyEntryWithProgress(const QString &source, const QString &target, const TransferControl &ctrl, QString *error);
 bool moveEntry(const QString &source, const QString &target, QString *error);
+bool moveEntryWithProgress(const QString &source, const QString &target, const TransferControl &ctrl, QString *error);
 bool removeEntry(const QString &path, QString *error);
 
 } // namespace FileOps
