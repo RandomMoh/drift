@@ -1,0 +1,54 @@
+# Drift handoff
+
+Drift is a point-and-click file manager for Omarchy (Arch, Hyprland). C++17 and Qt Quick 6, Material style, built with CMake into one binary. It follows the Omarchy theme and language live. It exists because Folio 0.8.4 only listed mounted drives and was too keyboard-first.
+
+## Where things are
+
+| What | Where |
+| --- | --- |
+| Project | `~/Work/drift` (git, branch `main`, no remote) |
+| Binary | `~/.local/bin/drift` |
+| Launcher entry | `~/.local/share/applications/drift.desktop` |
+| Icon | `~/.local/share/icons/hicolor/scalable/apps/drift.svg` |
+| Default for folders | `inode/directory=drift.desktop` in `~/.config/mimeapps.list` |
+| Shortcuts | end of `~/.config/hypr/bindings.lua`: Super+Shift+F opens Drift, Super+Alt+Shift+F opens it in the terminal's current directory |
+| Backup of that file | `~/.config/hypr/bindings.lua.bak.1797505059` |
+| Saved settings | QSettings `drift/drift` (view mode, hidden files, sort) |
+| Build output | `build/` (ignored by git) |
+
+Undo the system changes: delete the last three lines of `bindings.lua` and run `xdg-mime default folio.desktop inode/directory`.
+
+## Source map
+
+C++ (`src/`):
+- `main.cpp` sets up the app and hands `backend`, `theme` and `translator` to QML.
+- `backend.*` holds app state and actions: navigation history, clipboard, paste, trash, rename, new folder, open, toasts.
+- `foldermodel.*` is the list model for one folder: async read, disk watching, sorting, filter, selection, type-ahead, drag-select. Row changes are inserted and removed so the views can animate them.
+- `drives.*` lists and mounts disks over UDisks2 on D-Bus. This is what makes the Windows partitions appear in the sidebar.
+- `fileops.*` does copy, move, remove and unique names.
+- `thumbnails.*` provides async image thumbnails as `image://thumb/...`.
+- `theme.*` reads the palette from Omarchy and derives the shades; `translator.*` follows the Omarchy language.
+
+QML (`src/`, all listed in `resources.qrc`):
+- `Main.qml` is the window, toolbar, shortcuts, menus and dialogs.
+- `FileList.qml` and `FileGrid.qml` are the two views. `PlacesPane.qml` is the sidebar. `PathBar.qml` is the breadcrumbs.
+- `NameDialog.qml` and `PropertiesDialog.qml` are dialogs.
+- `SmoothScroller.qml` (wheel glide) and `BandHandler.qml` (drag-select) are small helpers.
+- `Glyph.qml`, `IconButton.qml` and `FileIcon.qml` are drawn icons and buttons.
+
+Other:
+- `tests/drift_tests.cpp` has 27 tests, including a real-window test.
+- `src/i18n/en.json` is the string list; `da.json` is Danish.
+- `share/` has the `.desktop` file and icon. `docs/screenshot.png` is the README image.
+- `.github/workflows/test.yml` is CI.
+
+## Not done
+
+- Drag and drop between folders, "Open with…", restoring from the trash, tabs.
+- Only English and Danish catalogs exist.
+- Mounting a Windows drive needs the polkit password. If Windows hibernated (fast startup), NTFS can refuse to mount; the error shows in the toast.
+- Not verified by hand: the feel of the animations, the Hyprland shortcuts being pressed, real trash use, startup time.
+
+## Rules
+
+Read `CLAUDE.md`: commits go straight to `main`, 3 to 5 lowercase words, no filler.
