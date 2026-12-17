@@ -10,8 +10,17 @@
 
 namespace {
 
+bool isCodeExtension(const QString &ext) {
+    static const QSet<QString> exts{
+        "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "rs", "go", "py", "js", "jsx", "ts", "tsx",
+        "qml", "java", "kt", "swift", "rb", "php", "lua", "sh", "bash", "zsh", "fish", "nix",
+        "json", "toml", "yaml", "yml", "xml", "html", "css", "scss", "sql", "cmake", "zig", "dart"
+    };
+    return exts.contains(ext);
+}
+
 // What a file looks like in the window: the icon and the grouping follow it.
-QString kindFor(const QMimeType &mime) {
+QString kindFor(const QMimeType &mime, const QFileInfo &info) {
     const QString name = mime.name();
     if (name.startsWith("image/"))
         return "image";
@@ -19,13 +28,29 @@ QString kindFor(const QMimeType &mime) {
         return "audio";
     if (name.startsWith("video/"))
         return "video";
-    static const QRegularExpression archive("^application/.*(zip|tar|rar|7z|xz|bzip|zstd|compress)");
+    static const QRegularExpression archive("^application/.*(zip|tar|rar|7z|xz|bzip|zstd|gzip|compress)");
     if (archive.match(name).hasMatch())
         return "archive";
+    const QString ext = info.suffix().toLower();
+    if (isCodeExtension(ext) || name.contains("script") || name == "application/json" || name == "application/xml"
+        || name == "application/toml" || name.startsWith("text/x-"))
+        return "code";
     if (mime.inherits("text/plain") || name == "application/pdf" || name.startsWith("application/vnd.oasis")
         || name.startsWith("application/vnd.openxmlformats") || name == "application/msword")
         return "text";
+    if (info.isExecutable() && !info.isDir())
+        return "exec";
     return "file";
+}
+
+QString cleanTypeText(const QMimeType &mime, const QFileInfo &info) {
+    QString comment = mime.comment();
+    if (comment.isEmpty() || comment.compare(QStringLiteral("unknown"), Qt::CaseInsensitive) == 0) {
+        if (info.isExecutable())
+            return QObject::tr("Executable");
+        return QObject::tr("File");
+    }
+    return comment;
 }
 
 ReadResult readDirectory(const QString &path) {
@@ -56,8 +81,8 @@ ReadResult readDirectory(const QString &path) {
         } else {
             entry.size = info.size();
             const QMimeType mime = mimes.mimeTypeForFile(info, QMimeDatabase::MatchExtension);
-            entry.kind = kindFor(mime);
-            entry.typeText = mime.comment();
+            entry.kind = kindFor(mime, info);
+            entry.typeText = cleanTypeText(mime, info);
         }
         result.entries << entry;
     }
@@ -92,7 +117,8 @@ QHash<int, QByteArray> FolderModel::roleNames() const {
             {TypeTextRole, "typeText"},
             {KindRole, "kind"},
             {SelectedRole, "selected"},
-            {HiddenRole, "hidden"}};
+            {HiddenRole, "hidden"},
+            {CutRole, "cut"}};
 }
 
 QVariant FolderModel::data(const QModelIndex &index, int role) const {
@@ -112,8 +138,19 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const {
     case KindRole: return e.kind;
     case SelectedRole: return m_selected.contains(e.path);
     case HiddenRole: return e.hidden;
+    case CutRole: return m_cutPaths.contains(e.path);
     }
     return {};
+}
+
+int FolderModel::totalCount() const {
+    if (m_showHidden)
+        return m_all.size();
+    int visible = 0;
+    for (const Entry &e : m_all)
+        if (!e.hidden)
+            ++visible;
+    return visible;
 }
 
 qint64 FolderModel::selectedBytes() const {
@@ -141,12 +178,50 @@ QStringList FolderModel::selectedPaths() const {
     return paths;
 }
 
+QString FolderModel::firstSelectedPath() const {
+    for (const Entry &e : m_rows)
+        if (m_selected.contains(e.path))
+            return e.path;
+    return {};
+}
+
+bool FolderModel::singleSelectedIsDir() const {
+    if (m_selected.size() != 1)
+        return false;
+    for (const Entry &e : m_rows)
+        if (m_selected.contains(e.path))
+            return e.isDir;
+    return false;
+}
+
+bool FolderModel::singleSelectedIsArchive() const {
+    if (m_selected.size() != 1)
+        return false;
+    for (const Entry &e : m_rows)
+        if (m_selected.contains(e.path))
+            return e.kind == QLatin1String("archive");
+    return false;
+}
+
+void FolderModel::setCutPaths(const QSet<QString> &paths) {
+    if (paths == m_cutPaths)
+        return;
+    const QSet<QString> before = m_cutPaths;
+    m_cutPaths = paths;
+    for (int i = 0; i < m_rows.size(); ++i) {
+        const QString &p = m_rows.at(i).path;
+        if (before.contains(p) != paths.contains(p))
+            emit dataChanged(index(i), index(i), {CutRole});
+    }
+}
+
 void FolderModel::load(const QString &path) {
     const QString clean = QDir::cleanPath(path);
     if (clean != m_path) {
         if (!m_watcher.directories().isEmpty())
             m_watcher.removePaths(m_watcher.directories());
         m_path = clean;
+        m_pendingSelect.clear();
         // The old folder's rows must not show while the new one is read.
         beginResetModel();
         m_all.clear();
@@ -275,15 +350,16 @@ void FolderModel::applyRows(const QList<Entry> &rows) {
     }
     for (int i = 0; i < rows.size(); ++i) {
         if (i < m_rows.size() && m_rows.at(i).path == rows.at(i).path) {
-            m_rows[i] = rows.at(i);
+            if (m_rows.at(i) != rows.at(i)) {
+                m_rows[i] = rows.at(i);
+                emit dataChanged(index(i), index(i));
+            }
             continue;
         }
         beginInsertRows({}, i, i);
         m_rows.insert(i, rows.at(i));
         endInsertRows();
     }
-    if (!m_rows.isEmpty())
-        emit dataChanged(index(0), index(m_rows.size() - 1));
 }
 
 void FolderModel::sortBy(int column) {
@@ -349,9 +425,13 @@ void FolderModel::select(int row, int modifiers) {
     const QString path = m_rows.at(row).path;
     QSet<QString> next = m_selected;
     const int anchor = indexOfPath(m_anchorPath);
+    QString nextCurrent = path;
     if (modifiers == 1) {
-        if (!next.remove(path))
+        if (!next.remove(path)) {
             next.insert(path);
+        } else if (next.size() == 1) {
+            nextCurrent = *next.constBegin();
+        }
         m_anchorPath = path;
     } else if (modifiers == 2 && anchor >= 0) {
         next.clear();
@@ -362,7 +442,7 @@ void FolderModel::select(int row, int modifiers) {
         m_anchorPath = path;
     }
     applySelection(next);
-    setCurrent(path);
+    setCurrent(nextCurrent);
 }
 
 void FolderModel::step(int delta, bool extend) {
@@ -424,17 +504,20 @@ void FolderModel::beginRubberBand(bool additive) {
 
 void FolderModel::setRubberBand(const QVariantList &rows) {
     QSet<QString> next = m_rubberBase;
-    QString lastPath;
+    QString firstPath, lastPath;
     for (const QVariant &v : rows) {
         const int row = v.toInt();
         if (row >= 0 && row < m_rows.size()) {
-            lastPath = m_rows.at(row).path;
-            next.insert(lastPath);
+            const QString &p = m_rows.at(row).path;
+            if (firstPath.isEmpty())
+                firstPath = p;
+            lastPath = p;
+            next.insert(p);
         }
     }
     applySelection(next);
     if (!lastPath.isEmpty()) {
-        m_anchorPath = m_rows.at(rows.first().toInt()).path;
+        m_anchorPath = firstPath;
         setCurrent(lastPath);
     }
 }

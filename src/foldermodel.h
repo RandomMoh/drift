@@ -13,6 +13,13 @@ struct Entry {
     bool isDir = false, isLink = false, hidden = false;
     qint64 size = 0;
     QDateTime modified;
+
+    bool operator==(const Entry &o) const {
+        return name == o.name && path == o.path && kind == o.kind && typeText == o.typeText
+               && isDir == o.isDir && isLink == o.isLink && hidden == o.hidden
+               && size == o.size && modified == o.modified;
+    }
+    bool operator!=(const Entry &o) const { return !(*this == o); }
 };
 
 struct ReadResult {
@@ -26,8 +33,12 @@ class FolderModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(QString path READ path NOTIFY pathChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(int totalCount READ totalCount NOTIFY countChanged)
     Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
     Q_PROPERTY(qint64 selectedBytes READ selectedBytes NOTIFY selectionChanged)
+    Q_PROPERTY(QString firstSelectedPath READ firstSelectedPath NOTIFY selectionChanged)
+    Q_PROPERTY(bool singleSelectedIsDir READ singleSelectedIsDir NOTIFY selectionChanged)
+    Q_PROPERTY(bool singleSelectedIsArchive READ singleSelectedIsArchive NOTIFY selectionChanged)
     Q_PROPERTY(int currentRow READ currentRow NOTIFY currentChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
@@ -49,6 +60,7 @@ public:
         KindRole,
         SelectedRole,
         HiddenRole,
+        CutRole,
     };
     enum Column { Name, Modified, Size, Type };
     Q_ENUM(Column)
@@ -61,6 +73,7 @@ public:
 
     QString path() const { return m_path; }
     int count() const { return m_rows.size(); }
+    int totalCount() const;
     int selectedCount() const { return m_selected.size(); }
     qint64 selectedBytes() const;
     int currentRow() const { return indexOfPath(m_currentPath); }
@@ -76,13 +89,18 @@ public:
     Entry entryAt(int row) const { return m_rows.value(row); }
     Q_INVOKABLE int indexOfPath(const QString &path) const;
     Q_INVOKABLE QStringList selectedPaths() const;
+    Q_INVOKABLE QString firstSelectedPath() const;
+    Q_INVOKABLE bool singleSelectedIsDir() const;
+    Q_INVOKABLE bool singleSelectedIsArchive() const;
     Q_INVOKABLE QString entryName(int row) const { return m_rows.value(row).name; }
+    Q_INVOKABLE QString entryPath(int row) const { return m_rows.value(row).path; }
     Q_INVOKABLE bool entryIsDir(int row) const { return m_rows.value(row).isDir; }
 
     Q_INVOKABLE void load(const QString &path);
     Q_INVOKABLE void reload();
     Q_INVOKABLE void sortBy(int column);
     void setSort(int column, bool descending);
+    void setCutPaths(const QSet<QString> &paths);
 
     // modifiers: 0 replaces the selection, 1 toggles the row, 2 extends from the anchor.
     Q_INVOKABLE void select(int row, int modifiers);
@@ -122,7 +140,7 @@ private:
 
     QString m_path;
     QList<Entry> m_all, m_rows;
-    QSet<QString> m_selected;
+    QSet<QString> m_selected, m_cutPaths;
     QString m_currentPath, m_anchorPath, m_filter, m_error;
     QStringList m_pendingSelect;
     int m_sortColumn = Name;
