@@ -1,12 +1,34 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 
-// The folder you are in, as clickable pieces. Click the empty end (or press
-// Ctrl+L) to type a path instead.
+// Clickable breadcrumb bar that drops leading segments cleanly into an
+// overflow button instead of slicing mid-word, supports middle-click new tab,
+// drag-and-drop onto parent segments, and click/Ctrl+L path entry.
 Item {
     id: root
     property bool editing: false
     signal finished()
+
+    readonly property var allParts: backend.pathParts
+    readonly property int maxVisibleCrumbs: {
+        // Estimate how many trailing segments fit cleanly inside the bar width.
+        const avail = Math.max(80, width - 38)
+        let used = 0
+        let keep = 0
+        for (let i = allParts.length - 1; i >= 0; --i) {
+            const nameLen = (allParts[i].name || "").length
+            const est = Math.min(180, nameLen * 8 + (allParts[i].isHome ? 34 : 20)) + (keep > 0 ? 14 : 0)
+            if (keep > 0 && used + est > avail)
+                break
+            used += est
+            keep++
+        }
+        return Math.max(1, keep)
+    }
+    readonly property int startIndex: Math.max(0, allParts.length - maxVisibleCrumbs)
+    readonly property bool hasOverflow: startIndex > 0
+    readonly property var shownParts: allParts.slice(startIndex)
 
     function startEditing() {
         editing = true
@@ -17,91 +39,147 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: theme.surface
-        radius: Math.min(6, theme.radius)
-        border.color: root.editing ? theme.accent : "transparent"
+        color: root.editing ? theme.elevated : theme.surface
+        radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
+        border.color: root.editing ? theme.accent : theme.borderSubtle
         border.width: 1
     }
 
-    // Everything the crumbs don't cover is the click that starts typing.
+    // Clicking empty bar area switches to path entry.
     MouseArea {
         anchors.fill: parent
         enabled: !root.editing
         onClicked: root.startEditing()
     }
 
-    ListView {
-        id: crumbs
+    RowLayout {
+        id: crumbsRow
         objectName: "crumbs"
         visible: !root.editing
         anchors.fill: parent
-        anchors.margins: 4
-        orientation: ListView.Horizontal
-        clip: true
-        interactive: false
-        model: backend.pathParts
-        populate: Transition {
-            SequentialAnimation {
-                PauseAnimation { duration: Math.max(0, ViewTransition.index) * 22 }
-                ParallelAnimation {
-                    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 }
-                    NumberAnimation { property: "x"; from: ViewTransition.destination.x - 10; duration: 240; easing.type: Easing.OutCubic }
-                }
-            }
-        }
+        anchors.leftMargin: 4
+        anchors.rightMargin: 4
+        spacing: 0
 
-        // A path longer than the bar shows its end, where you are.
-        function follow() {
-            contentX = Math.max(0, contentWidth - width)
-        }
-        onContentWidthChanged: follow()
-        onWidthChanged: follow()
-
-        // The space after the last piece is for typing a path.
-        TapHandler {
-            onTapped: eventPoint => {
-                if (crumbs.indexAt(eventPoint.position.x + crumbs.contentX, eventPoint.position.y) < 0)
-                    root.startEditing()
-            }
-        }
-
-        delegate: Item {
-            id: crumb
-            required property int index
-            required property var modelData
-            readonly property bool last: index === ListView.view.count - 1
-            width: label.implicitWidth + 16 + (index > 0 ? 14 : 0)
-            height: ListView.view.height
-
-            Glyph {
-                visible: crumb.index > 0
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                width: 14
-                height: 14
-                name: "chevron"
+        // Overflow button for hidden parent segments
+        Rectangle {
+            visible: root.hasOverflow
+            Layout.preferredWidth: visible ? 26 : 0
+            Layout.preferredHeight: 24
+            Layout.alignment: Qt.AlignVCenter
+            radius: Math.min(4, theme.radius > 0 ? theme.radius : 3)
+            color: ovHover.hovered ? theme.hover : "transparent"
+            Label {
+                anchors.centerIn: parent
+                text: "…"
+                font.pixelSize: 13
                 color: theme.dim
-                strokeWidth: 2
             }
-            Rectangle {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: label.implicitWidth + 12
-                height: 28
-                radius: Math.min(4, theme.radius)
-                color: hover.hovered ? theme.hover : "transparent"
-                Behavior on color { ColorAnimation { duration: 100 } }
-                Label {
-                    id: label
-                    anchors.centerIn: parent
-                    text: crumb.modelData.name
-                    font.pixelSize: 14
-                    font.weight: crumb.last ? Font.DemiBold : Font.Normal
-                    color: crumb.last ? theme.foreground : theme.dim
+            HoverHandler { id: ovHover }
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                onClicked: mouse => {
+                    const parentPart = root.allParts[Math.max(0, root.startIndex - 1)]
+                    if (parentPart) {
+                        if (mouse.button === Qt.MiddleButton)
+                            backend.newTab(parentPart.path)
+                        else
+                            backend.goTo(parentPart.path)
+                    }
                 }
-                HoverHandler { id: hover }
-                TapHandler { onTapped: backend.goTo(crumb.modelData.path) }
             }
+        }
+
+        Repeater {
+            model: root.shownParts
+            delegate: RowLayout {
+                id: crumb
+                required property int index
+                required property var modelData
+                readonly property bool last: index === root.shownParts.length - 1
+                spacing: 0
+                Layout.fillWidth: false
+                Layout.maximumWidth: last ? Math.max(72, root.width - (root.hasOverflow ? 46 : 16)) : 160
+
+                Glyph {
+                    visible: crumb.index > 0 || root.hasOverflow
+                    Layout.preferredWidth: 12
+                    Layout.preferredHeight: 12
+                    Layout.alignment: Qt.AlignVCenter
+                    name: "chevron"
+                    color: theme.dim
+                    strokeWidth: 1.8
+                }
+
+                Rectangle {
+                    id: crumbPill
+                    Layout.fillWidth: false
+                    Layout.preferredWidth: Math.min(pillContent.implicitWidth + 12,
+                                                    crumb.last ? Math.max(64, root.width - (root.hasOverflow ? 58 : 20)) : 148)
+                    Layout.preferredHeight: 24
+                    Layout.alignment: Qt.AlignVCenter
+                    radius: Math.min(4, theme.radius > 0 ? theme.radius : 3)
+                    color: dropZone.containsDrag ? theme.selected
+                         : (crumbHover.hovered ? theme.hover : "transparent")
+                    border.color: dropZone.containsDrag ? theme.accent : "transparent"
+                    border.width: 1
+                    Behavior on color { ColorAnimation { duration: 90 } }
+
+                    RowLayout {
+                        id: pillContent
+                        anchors.centerIn: parent
+                        width: Math.min(implicitWidth, parent.width - 10)
+                        spacing: 5
+                        Glyph {
+                            visible: !!crumb.modelData.isHome
+                            Layout.preferredWidth: 13
+                            Layout.preferredHeight: 13
+                            name: "home"
+                            color: crumb.last ? theme.accent : theme.dim
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: crumb.modelData.name
+                            elide: Text.ElideMiddle
+                            font.pixelSize: 13
+                            font.weight: crumb.last ? Font.DemiBold : Font.Normal
+                            color: crumb.last ? theme.foreground : theme.dim
+                        }
+                    }
+                    HoverHandler { id: crumbHover }
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                        onClicked: mouse => {
+                            if (mouse.button === Qt.MiddleButton)
+                                backend.newTab(crumb.modelData.path)
+                            else
+                                backend.goTo(crumb.modelData.path)
+                        }
+                    }
+                    DropArea {
+                        id: dropZone
+                        anchors.fill: parent
+                        onDropped: drop => {
+                            if (drop.hasUrls) {
+                                const urls = []
+                                for (let i = 0; i < drop.urls.length; ++i)
+                                    urls.push(drop.urls[i].toString())
+                                backend.dropPaths(urls, crumb.modelData.path, drop.proposedAction === Qt.CopyAction)
+                                drop.accept()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Trailing flexible empty spacer: clicking it enters path-editing mode
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            TapHandler { onTapped: root.startEditing() }
         }
     }
 
@@ -109,13 +187,14 @@ Item {
         id: field
         visible: root.editing
         anchors.fill: parent
-        anchors.leftMargin: 12
-        anchors.rightMargin: 12
+        anchors.leftMargin: 10
+        anchors.rightMargin: 10
         verticalAlignment: TextInput.AlignVCenter
         color: theme.foreground
         selectionColor: theme.accent
         selectedTextColor: theme.accentForeground
-        font.pixelSize: 14
+        font.family: theme.monoFont
+        font.pixelSize: 13
         clip: true
         selectByMouse: true
         onAccepted: {
