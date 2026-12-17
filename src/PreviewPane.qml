@@ -82,14 +82,23 @@ Rectangle {
             }
         }
 
+        SmoothScroller { id: prevScroller; view: prevFlick }
+
         // Body
         Flickable {
+            id: prevFlick
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentHeight: contentCol.implicitHeight + 24
             clip: true
+            interactive: false
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: DriftScrollBar {}
+
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => prevScroller.wheel(event)
+            }
 
             ColumnLayout {
                 id: contentCol

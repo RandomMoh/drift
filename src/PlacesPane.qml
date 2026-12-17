@@ -150,12 +150,21 @@ Rectangle {
         }
     }
 
+    SmoothScroller { id: sideScroller; view: sideFlick }
+
     Flickable {
+        id: sideFlick
         anchors.fill: parent
         contentHeight: column.implicitHeight + 12
         clip: true
+        interactive: false
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: DriftScrollBar {}
+
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: event => sideScroller.wheel(event)
+        }
 
         Rectangle {
             id: pill

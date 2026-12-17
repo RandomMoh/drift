@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Controls
 
 // Bespoke thin overlay scrollbar tuned to the Omarchy palette and Hyprland
-// corner radius: quiet at rest, expands crisply on hover or drag.
+// corner radius: wakes smoothly during trackpad/wheel scrolling, expands
+// crisply on hover or drag, and fades gently back to rest.
 ScrollBar {
     id: bar
     policy: ScrollBar.AsNeeded
@@ -15,11 +16,25 @@ ScrollBar {
 
     readonly property bool isVertical: orientation === Qt.Vertical
     readonly property bool engaged: hovered || pressed
+    property bool scrolling: false
+
+    onPositionChanged: {
+        if (visible) {
+            scrolling = true
+            idleTimer.restart()
+        }
+    }
+
+    Timer {
+        id: idleTimer
+        interval: 650
+        onTriggered: bar.scrolling = false
+    }
 
     background: Rectangle {
         color: theme.subtle
         opacity: bar.engaged ? 0.85 : 0
-        Behavior on opacity { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
         Rectangle {
             visible: bar.isVertical
@@ -36,7 +51,7 @@ ScrollBar {
 
         Rectangle {
             id: thumb
-            readonly property real thickness: bar.engaged ? 7 : 4
+            readonly property real thickness: bar.engaged ? 7 : (bar.scrolling ? 5 : 4)
             width: bar.isVertical ? thickness : parent.width
             height: bar.isVertical ? parent.height : thickness
             anchors.right: bar.isVertical ? parent.right : undefined
@@ -45,11 +60,11 @@ ScrollBar {
             anchors.bottomMargin: bar.isVertical ? 0 : 1
             radius: theme.radius > 0 ? Math.min(thickness / 2, theme.radius) : 1
             color: bar.pressed ? theme.accent : (bar.hovered ? theme.foreground : theme.dim)
-            opacity: bar.pressed ? 0.92 : (bar.hovered ? 0.62 : (bar.active ? 0.44 : 0.24))
+            opacity: bar.pressed ? 0.92 : (bar.hovered ? 0.68 : (bar.scrolling || bar.active ? 0.52 : 0.22))
 
-            Behavior on width { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
-            Behavior on height { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
-            Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+            Behavior on width { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+            Behavior on height { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
             Behavior on color { ColorAnimation { duration: 90 } }
         }
     }
