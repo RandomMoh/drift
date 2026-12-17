@@ -3,15 +3,14 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-// Asks for a name: for a new folder, or to rename something. It says what is
-// wrong with a name as it is typed, so OK is only there for one that works.
+// Asks for a name: for a new folder, new file, or rename. Validates live and
+// clamps cleanly to narrow windows.
 Dialog {
     id: dlg
     objectName: "nameDialog"
     property string heading
     property string okText
     property string initial
-    // What is being renamed; empty when making something new.
     property string original
     property bool isFolder: false
     readonly property string problem: backend.nameError(field.text, original)
@@ -22,23 +21,24 @@ Dialog {
     focus: true
     title: heading
     padding: 20
+    width: Math.min(420, Overlay.overlay ? Overlay.overlay.width - 32 : 420)
     Material.roundedScale: theme.radius
-        enter: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 160 }
-                NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 240; easing.type: Easing.OutBack }
-            }
+    enter: Transition {
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.97; to: 1; duration: 150; easing.type: Easing.OutCubic }
         }
-        exit: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; to: 0; duration: 120 }
-                NumberAnimation { property: "scale"; to: 0.97; duration: 120 }
-            }
+    }
+    exit: Transition {
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; to: 0; duration: 100; easing.type: Easing.InCubic }
+            NumberAnimation { property: "scale"; to: 0.98; duration: 100; easing.type: Easing.InCubic }
         }
+    }
     background: Rectangle {
-        color: theme.surface
+        color: theme.elevated
         border.color: theme.line
-        radius: theme.radius
+        radius: Math.min(8, theme.radius > 0 ? theme.radius : 6)
     }
 
     onOpened: {
@@ -71,7 +71,7 @@ Dialog {
     }
 
     ColumnLayout {
-        implicitWidth: 380
+        width: parent.width
         spacing: 8
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
