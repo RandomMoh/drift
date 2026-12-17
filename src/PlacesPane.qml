@@ -2,13 +2,15 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The sidebar: the usual folders, then every drive. A drive that isn't
-// mounted yet is listed too; clicking it mounts it and opens it.
+// Sidebar with standard Places, pinned Bookmarks, UDisks2 Drives, and GVfs
+// Network mounts. Supports middle-click new tab, right-click context menu,
+// and drag-and-drop onto any target.
 Rectangle {
     id: root
     color: theme.surface
+    signal navigated()
+    signal itemMenuRequested(var itemInfo, real mx, real my)
 
-    // The row the highlight rests on; it glides to a new one.
     property Item currentRow: null
 
     readonly property var places: [
@@ -23,13 +25,12 @@ Rectangle {
     ]
 
     component Heading: Label {
-        Layout.leftMargin: 20
-        Layout.topMargin: 14
-        Layout.bottomMargin: 4
+        Layout.leftMargin: 16
+        Layout.topMargin: 12
+        Layout.bottomMargin: 3
         font.pixelSize: 11
-        font.weight: Font.DemiBold
-        font.capitalization: Font.AllUppercase
-        font.letterSpacing: 0.8
+        font.weight: Font.Medium
+        font.letterSpacing: 0.4
         color: theme.dim
     }
 
@@ -38,36 +39,44 @@ Rectangle {
         property string glyph
         property string label
         property string subtitle
-        // How full a drive is, 0 to 1; below zero draws no bar.
+        property string tipText
+        property string dropTarget
         property real usage: -1
         property bool current: false
+        readonly property bool hovered: hover.hovered
         default property alias extra: slot.data
         signal clicked()
+        signal middleClicked()
+        signal rightClicked(real mx, real my)
 
         Layout.fillWidth: true
         Layout.leftMargin: 8
         Layout.rightMargin: 8
-        Layout.preferredHeight: 38
-        radius: Math.min(6, theme.radius)
-        // The current place is lit by the sliding highlight behind the rows.
-        color: current ? "transparent" : (hover.hovered ? theme.hover : "transparent")
-        Behavior on color { ColorAnimation { duration: 110 } }
+        Layout.preferredHeight: 34
+        radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
+        color: dropZone.containsDrag ? theme.selected
+             : (current ? "transparent" : (hover.hovered ? theme.hover : "transparent"))
+        border.color: dropZone.containsDrag ? theme.accent : "transparent"
+        border.width: 1
+        Behavior on color { ColorAnimation { duration: 90 } }
         Accessible.role: Accessible.Button
         Accessible.name: row.label
 
+        ToolTip.visible: hover.hovered && row.tipText !== ""
+        ToolTip.delay: 750
+        ToolTip.text: row.tipText
+
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 8
-            spacing: 12
+            anchors.leftMargin: 10
+            anchors.rightMargin: 6
+            spacing: 9
             Glyph {
-                Layout.preferredWidth: 20
-                Layout.preferredHeight: 20
+                Layout.preferredWidth: 16
+                Layout.preferredHeight: 16
                 name: row.glyph
-                color: row.current ? theme.accent : theme.dim
-                scale: hover.hovered ? 1.12 : 1
-                Behavior on color { ColorAnimation { duration: 160 } }
-                Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
+                color: row.current ? theme.accent : (hover.hovered ? theme.foreground : theme.dim)
+                Behavior on color { ColorAnimation { duration: 100 } }
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -76,7 +85,7 @@ Rectangle {
                     Layout.fillWidth: true
                     text: row.label
                     elide: Text.ElideRight
-                    font.pixelSize: 14
+                    font.pixelSize: 13
                     font.weight: row.current ? Font.DemiBold : Font.Normal
                 }
                 Label {
@@ -84,15 +93,16 @@ Rectangle {
                     visible: row.subtitle !== ""
                     text: row.subtitle
                     elide: Text.ElideRight
-                    font.pixelSize: 11
+                    font.family: theme.monoFont
+                    font.pixelSize: 10
                     color: theme.dim
                 }
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.topMargin: 3
+                    Layout.topMargin: 2
                     visible: row.usage >= 0
-                    Layout.preferredHeight: 3
-                    radius: Math.min(2, theme.radius)
+                    Layout.preferredHeight: 2
+                    radius: 1
                     color: theme.line
                     Rectangle {
                         width: parent.width * Math.max(0, Math.min(1, row.usage))
@@ -105,19 +115,47 @@ Rectangle {
             Item {
                 id: slot
                 Layout.preferredWidth: childrenRect.width
-                Layout.preferredHeight: 28
+                Layout.preferredHeight: 26
             }
         }
         HoverHandler { id: hover }
-        TapHandler { onTapped: row.clicked() }
+        MouseArea {
+            id: rowMouse
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+            onClicked: mouse => {
+                if (mouse.button === Qt.MiddleButton) {
+                    row.middleClicked()
+                } else if (mouse.button === Qt.RightButton) {
+                    const pt = rowMouse.mapToItem(null, mouse.x, mouse.y)
+                    row.rightClicked(pt.x, pt.y)
+                } else {
+                    row.clicked()
+                }
+            }
+        }
+        DropArea {
+            id: dropZone
+            anchors.fill: parent
+            enabled: row.dropTarget !== ""
+            onDropped: drop => {
+                if (drop.hasUrls && row.dropTarget !== "") {
+                    const urls = []
+                    for (let i = 0; i < drop.urls.length; ++i)
+                        urls.push(drop.urls[i].toString())
+                    backend.dropPaths(urls, row.dropTarget, drop.proposedAction === Qt.CopyAction)
+                    drop.accept()
+                }
+            }
+        }
     }
 
     Flickable {
         anchors.fill: parent
-        contentHeight: column.implicitHeight + 16
+        contentHeight: column.implicitHeight + 12
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
         Rectangle {
             id: pill
@@ -126,16 +164,16 @@ Rectangle {
             y: root.currentRow ? root.currentRow.y : 0
             height: root.currentRow ? root.currentRow.height : 0
             opacity: root.currentRow ? 1 : 0
-            radius: Math.min(6, theme.radius)
+            radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
             color: theme.selected
-            Behavior on y { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
-            Behavior on height { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
-            Behavior on opacity { NumberAnimation { duration: 180 } }
+            Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: 110 } }
             Rectangle {
-                width: 3
-                height: parent.height - 16
+                width: 2
+                height: Math.max(0, parent.height - 12)
                 anchors.verticalCenter: parent.verticalCenter
-                radius: Math.min(2, theme.radius)
+                radius: 1
                 color: theme.accent
             }
         }
@@ -153,10 +191,11 @@ Rectangle {
                     required property var modelData
                     readonly property string target: backend.placePath(modelData.id)
                     visible: target !== ""
-                    Layout.preferredHeight: visible ? 38 : 0
+                    Layout.preferredHeight: visible ? 34 : 0
                     glyph: modelData.glyph
                     label: modelData.name
-                    current: backend.path === target
+                    dropTarget: target
+                    current: backend.activePath === target
                     onCurrentChanged: {
                         if (current)
                             root.currentRow = place
@@ -164,7 +203,46 @@ Rectangle {
                             root.currentRow = null
                     }
                     Component.onCompleted: if (current) root.currentRow = place
-                    onClicked: backend.goTo(target)
+                    Component.onDestruction: if (root.currentRow === place) root.currentRow = null
+                    onClicked: { backend.goTo(target); root.navigated() }
+                    onMiddleClicked: { backend.newTab(target); root.navigated() }
+                    onRightClicked: (mx, my) => root.itemMenuRequested({ kind: "place", path: target, isTrash: modelData.id === "trash" }, mx, my)
+                }
+            }
+
+            Heading { text: qsTr("Bookmarks"); visible: backend.bookmarks.length > 0 }
+            Repeater {
+                model: backend.bookmarks
+                delegate: PlaceRow {
+                    id: bookmark
+                    required property var modelData
+                    Layout.preferredHeight: 34
+                    glyph: "bookmark"
+                    label: modelData.name
+                    tipText: modelData.path
+                    dropTarget: modelData.path
+                    current: backend.activePath === modelData.path
+                    onCurrentChanged: {
+                        if (current)
+                            root.currentRow = bookmark
+                        else if (root.currentRow === bookmark)
+                            root.currentRow = null
+                    }
+                    Component.onCompleted: if (current) root.currentRow = bookmark
+                    Component.onDestruction: if (root.currentRow === bookmark) root.currentRow = null
+                    onClicked: { backend.goTo(modelData.path); root.navigated() }
+                    onMiddleClicked: { backend.newTab(modelData.path); root.navigated() }
+                    onRightClicked: (mx, my) => root.itemMenuRequested({ kind: "bookmark", path: modelData.path }, mx, my)
+
+                    IconButton {
+                        visible: bookmark.hovered
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        iconSize: 13
+                        glyph: "close"
+                        tip: qsTr("Remove bookmark")
+                        onClicked: backend.removeBookmark(bookmark.modelData.path)
+                    }
                 }
             }
 
@@ -181,12 +259,15 @@ Rectangle {
                     required property bool mounted
                     required property bool busy
                     required property double used
-                    Layout.preferredHeight: 54
+                    Layout.preferredHeight: 48
                     glyph: "drive"
                     label: name
-                    subtitle: mounted ? qsTr("%1 free of %2").arg(freeText).arg(sizeText) : sizeText
+                    // Compact subtitle fits cleanly at default sidebar width; full detail in tooltip.
+                    subtitle: mounted ? qsTr("%1 free").arg(freeText) : sizeText
+                    tipText: mounted ? qsTr("%1 free of %2").arg(freeText).arg(sizeText) : sizeText
+                    dropTarget: mounted ? mountPath : ""
                     usage: used
-                    current: mounted && (backend.path === mountPath || backend.path.startsWith(mountPath + "/"))
+                    current: mounted && (backend.activePath === mountPath || backend.activePath.startsWith(mountPath + "/"))
                     onCurrentChanged: {
                         if (current)
                             root.currentRow = drive
@@ -194,23 +275,62 @@ Rectangle {
                             root.currentRow = null
                     }
                     Component.onCompleted: if (current) root.currentRow = drive
-                    onClicked: backend.drives.open(index)
+                    Component.onDestruction: if (root.currentRow === drive) root.currentRow = null
+                    onClicked: { backend.drives.open(index); root.navigated() }
+                    onMiddleClicked: { if (mounted) { backend.newTab(mountPath); root.navigated() } }
+                    onRightClicked: (mx, my) => root.itemMenuRequested({ kind: "drive", row: index, path: mountPath, mounted: mounted }, mx, my)
 
                     BusyIndicator {
                         visible: drive.busy
                         running: visible
-                        implicitWidth: 22
-                        implicitHeight: 22
+                        implicitWidth: 20
+                        implicitHeight: 20
                         padding: 0
                     }
                     IconButton {
                         visible: drive.mounted && !drive.busy
-                        implicitWidth: 28
-                        implicitHeight: 28
-                        iconSize: 16
+                        implicitWidth: 26
+                        implicitHeight: 26
+                        iconSize: 14
                         glyph: "eject"
                         tip: qsTr("Unmount")
                         onClicked: backend.drives.unmount(drive.index)
+                    }
+                }
+            }
+
+            Heading { text: qsTr("Network"); visible: backend.drives.networkMounts.length > 0 }
+            Repeater {
+                model: backend.drives.networkMounts
+                delegate: PlaceRow {
+                    id: netRow
+                    required property var modelData
+                    Layout.preferredHeight: 34
+                    glyph: "network"
+                    label: modelData.name
+                    tipText: modelData.path
+                    dropTarget: modelData.path
+                    current: backend.activePath === modelData.path || backend.activePath.startsWith(modelData.path + "/")
+                    onCurrentChanged: {
+                        if (current)
+                            root.currentRow = netRow
+                        else if (root.currentRow === netRow)
+                            root.currentRow = null
+                    }
+                    Component.onCompleted: if (current) root.currentRow = netRow
+                    Component.onDestruction: if (root.currentRow === netRow) root.currentRow = null
+                    onClicked: { backend.goTo(modelData.path); root.navigated() }
+                    onMiddleClicked: { backend.newTab(modelData.path); root.navigated() }
+                    onRightClicked: (mx, my) => root.itemMenuRequested({ kind: "network", path: modelData.path }, mx, my)
+
+                    IconButton {
+                        visible: netRow.hovered
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        iconSize: 13
+                        glyph: "eject"
+                        tip: qsTr("Unmount")
+                        onClicked: backend.drives.unmountNetwork(netRow.modelData.path)
                     }
                 }
             }
