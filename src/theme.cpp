@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -184,6 +185,10 @@ QVariantMap Theme::colors() const {
 // Black or white, whichever reads on the accent (WCAG relative luminance).
 QColor Theme::accentForeground() const {
     return luminance(accent()) > .179 ? QColor("black") : QColor("white");
+}
+
+QString Theme::monoFont() const {
+    return QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
 }
 
 void Theme::reload() {

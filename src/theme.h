@@ -20,12 +20,16 @@ class Theme : public QObject {
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY changed)
     // Shades derived from the palette, so every surface follows the theme.
     Q_PROPERTY(QColor surface READ surface NOTIFY changed)
+    Q_PROPERTY(QColor elevated READ elevated NOTIFY changed)
+    Q_PROPERTY(QColor subtle READ subtle NOTIFY changed)
     Q_PROPERTY(QColor hover READ hover NOTIFY changed)
     Q_PROPERTY(QColor selected READ selected NOTIFY changed)
     Q_PROPERTY(QColor line READ line NOTIFY changed)
+    Q_PROPERTY(QColor borderSubtle READ borderSubtle NOTIFY changed)
     Q_PROPERTY(QColor dim READ dim NOTIFY changed)
     Q_PROPERTY(bool light READ light NOTIFY changed)
     Q_PROPERTY(int radius READ radius NOTIFY changed)
+    Q_PROPERTY(QString monoFont READ monoFont CONSTANT)
 
 public:
     // Tests pass a temp directory, a fake hyprctl, and their own event socket.
@@ -38,13 +42,17 @@ public:
     QColor background() const { return color("background"); }
     QColor foreground() const { return color("foreground"); }
     QVariantMap colors() const;
-    QColor surface() const { return mix(background(), foreground(), .05); }
-    QColor hover() const { return mix(background(), foreground(), .10); }
-    QColor selected() const { return mix(background(), accent(), .30); }
-    QColor line() const { return mix(background(), foreground(), .14); }
-    QColor dim() const { return mix(background(), foreground(), .62); }
+    QColor surface() const { return mix(background(), foreground(), .045); }
+    QColor elevated() const { return mix(background(), foreground(), m_light ? .02 : .08); }
+    QColor subtle() const { return mix(background(), foreground(), .025); }
+    QColor hover() const { return mix(background(), foreground(), .095); }
+    QColor selected() const { return mix(background(), accent(), m_light ? .18 : .24); }
+    QColor line() const { return mix(background(), foreground(), .13); }
+    QColor borderSubtle() const { return mix(background(), foreground(), .08); }
+    QColor dim() const { return mix(background(), foreground(), .58); }
     bool light() const { return m_light; }
     int radius() const { return m_radius; }
+    QString monoFont() const;
 
     struct Palette {
         QHash<QString, QColor> colors;
