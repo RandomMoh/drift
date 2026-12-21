@@ -32,7 +32,7 @@ Item {
 
     function startEditing() {
         editing = true
-        field.text = backend.path
+        field.text = backend.activePath
         field.forceActiveFocus()
         field.selectAll()
     }
@@ -61,14 +61,16 @@ Item {
         anchors.rightMargin: 4
         spacing: 0
 
-        // Overflow button for hidden parent segments
+        // Overflow button for hidden parent segments (opens ancestor dropdown)
         Rectangle {
+            id: ovBtn
             visible: root.hasOverflow
             Layout.preferredWidth: visible ? 26 : 0
             Layout.preferredHeight: 24
             Layout.alignment: Qt.AlignVCenter
             radius: Math.min(4, theme.radius > 0 ? theme.radius : 3)
-            color: ovHover.hovered ? theme.hover : "transparent"
+            color: (ovHover.hovered || ovPopup.visible) ? theme.hover : "transparent"
+            Behavior on color { ColorAnimation { duration: 90 } }
             Label {
                 anchors.centerIn: parent
                 text: "…"
@@ -78,14 +80,80 @@ Item {
             HoverHandler { id: ovHover }
             MouseArea {
                 anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                 onClicked: mouse => {
-                    const parentPart = root.allParts[Math.max(0, root.startIndex - 1)]
-                    if (parentPart) {
-                        if (mouse.button === Qt.MiddleButton)
+                    if (mouse.button === Qt.MiddleButton) {
+                        const parentPart = root.allParts[Math.max(0, root.startIndex - 1)]
+                        if (parentPart)
                             backend.newTab(parentPart.path)
-                        else
-                            backend.goTo(parentPart.path)
+                    } else {
+                        ovPopup.visible ? ovPopup.close() : ovPopup.open()
+                    }
+                }
+            }
+
+            Popup {
+                id: ovPopup
+                y: ovBtn.height + 6
+                padding: 5
+                width: Math.min(240, Math.max(160, root.width * 0.7))
+                background: Rectangle {
+                    color: theme.elevated
+                    border.color: theme.line
+                    border.width: 1
+                    radius: Math.min(8, theme.radius > 0 ? theme.radius : 6)
+                }
+                enter: Transition {
+                    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 90; easing.type: Easing.OutCubic }
+                }
+                exit: Transition {
+                    NumberAnimation { property: "opacity"; to: 0; duration: 70; easing.type: Easing.InCubic }
+                }
+                ColumnLayout {
+                    width: parent.width
+                    spacing: 2
+                    Repeater {
+                        model: root.allParts.slice(0, root.startIndex)
+                        delegate: Rectangle {
+                            id: ancRow
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 28
+                            radius: Math.min(5, theme.radius > 0 ? theme.radius : 4)
+                            color: ancHov.hovered ? theme.hover : "transparent"
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                spacing: 7
+                                Glyph {
+                                    Layout.preferredWidth: 13
+                                    Layout.preferredHeight: 13
+                                    name: ancRow.modelData.isHome ? "home" : "folder"
+                                    color: theme.dim
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: ancRow.modelData.name
+                                    font.pixelSize: 12
+                                    elide: Text.ElideMiddle
+                                }
+                            }
+                            HoverHandler { id: ancHov }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                onClicked: mouse => {
+                                    ovPopup.close()
+                                    if (mouse.button === Qt.MiddleButton)
+                                        backend.newTab(ancRow.modelData.path)
+                                    else
+                                        backend.goTo(ancRow.modelData.path)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -150,6 +218,7 @@ Item {
                     HoverHandler { id: crumbHover }
                     MouseArea {
                         anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
                         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                         onClicked: mouse => {
                             if (mouse.button === Qt.MiddleButton)

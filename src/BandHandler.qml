@@ -6,9 +6,10 @@ import QtQuick
 DragHandler {
     id: band
     required property var view
-    // The box that is drawn, in the view's content coordinates.
+    required property var folder
+    // The box that is drawn, in the view's viewport coordinates.
     required property Rectangle box
-    // Which rows a box at x, y, width, height touches.
+    // Which rows a box at x, y, width, height (in content coordinates) touches.
     required property var rowsIn
     property bool additive: false
 
@@ -23,7 +24,7 @@ DragHandler {
             origin = Qt.point(centroid.pressPosition.x + view.contentX, centroid.pressPosition.y + view.contentY)
             startedOnRow = view.indexAt(origin.x, origin.y) >= 0
             if (!startedOnRow)
-                backend.model.beginRubberBand(additive)
+                folder.beginRubberBand(additive)
         } else {
             box.visible = false
         }
@@ -35,11 +36,11 @@ DragHandler {
         const y = Math.min(origin.y, origin.y + translation.y)
         const w = Math.abs(translation.x)
         const h = Math.abs(translation.y)
-        box.x = x
-        box.y = y
+        box.x = x - view.contentX
+        box.y = y - view.contentY
         box.width = w
         box.height = h
         box.visible = true
-        backend.model.setRubberBand(rowsIn(x, y, w, h))
+        folder.setRubberBand(rowsIn(x, y, w, h))
     }
 }

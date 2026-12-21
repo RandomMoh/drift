@@ -122,6 +122,8 @@ Rectangle {
         MouseArea {
             id: rowMouse
             anchors.fill: parent
+            z: -1
+            cursorShape: Qt.PointingHandCursor
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
             onClicked: mouse => {
                 if (mouse.button === Qt.MiddleButton) {
@@ -168,6 +170,7 @@ Rectangle {
 
         Rectangle {
             id: pill
+            property bool animateMove: false
             x: 8
             width: column.width - 16
             y: root.currentRow ? root.currentRow.y : 0
@@ -175,8 +178,8 @@ Rectangle {
             opacity: root.currentRow ? 1 : 0
             radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
             color: theme.selected
-            Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-            Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on y { enabled: pill.animateMove; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on height { enabled: pill.animateMove; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             Behavior on opacity { NumberAnimation { duration: 110 } }
             Rectangle {
                 width: 2
@@ -184,6 +187,17 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 radius: 1
                 color: theme.accent
+            }
+        }
+        Connections {
+            target: root
+            function onCurrentRowChanged() {
+                if (root.currentRow) {
+                    if (!pill.animateMove)
+                        Qt.callLater(function() { pill.animateMove = true })
+                } else {
+                    pill.animateMove = false
+                }
             }
         }
 

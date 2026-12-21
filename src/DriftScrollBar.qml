@@ -17,12 +17,25 @@ ScrollBar {
     readonly property bool isVertical: orientation === Qt.Vertical
     readonly property bool engaged: hovered || pressed
     property bool scrolling: false
+    property bool ready: false
+    property real lastPosition: 0
+
+    onSizeChanged: {
+        // Suppress wake-up flash when a folder loads or resizes.
+        ready = false
+        lastPosition = position
+        Qt.callLater(function() {
+            lastPosition = position
+            ready = true
+        })
+    }
 
     onPositionChanged: {
-        if (visible) {
+        if (visible && ready && Math.abs(position - lastPosition) > 0.0002) {
             scrolling = true
             idleTimer.restart()
         }
+        lastPosition = position
     }
 
     Timer {

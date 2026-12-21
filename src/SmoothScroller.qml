@@ -13,6 +13,8 @@ QtObject {
     property real velocity: 0
     property real dampRate: 24
     property real lastEventMs: 0
+    property real lastWrittenY: 0
+    property bool hasWritten: false
     property bool coasting: false
     property bool touchActive: false
 
@@ -39,6 +41,11 @@ QtObject {
                 root.stop()
                 return
             }
+            if (root.hasWritten && Math.abs(root.view.contentY - root.lastWrittenY) > 1.5) {
+                // External scroll (e.g. clicking scrollbar track) takes precedence immediately.
+                root.stop()
+                return
+            }
             const dt = Math.min(0.05, Math.max(0.001, frameTime))
             const top = root.minY()
             const bottom = root.maxY()
@@ -61,9 +68,13 @@ QtObject {
             const nextY = root.view.contentY + (clampedTarget - root.view.contentY) * alpha
             if (!root.coasting && Math.abs(clampedTarget - nextY) < 0.35) {
                 root.view.contentY = clampedTarget
+                root.lastWrittenY = clampedTarget
+                root.hasWritten = false
                 running = false
             } else {
                 root.view.contentY = nextY
+                root.lastWrittenY = nextY
+                root.hasWritten = true
             }
         }
     }
@@ -81,9 +92,11 @@ QtObject {
         frame.running = false
         coasting = false
         touchActive = false
+        hasWritten = false
         velocity = 0
         liftTimer.stop()
         targetY = view.contentY
+        lastWrittenY = view.contentY
     }
 
     function wheel(event) {
@@ -154,9 +167,10 @@ QtObject {
     // Scrolls smoothly just far enough that [top, bottom] is in view.
     function reveal(top, bottom) {
         const at = frame.running ? targetY : view.contentY
+        const padTop = view.originY - view.topMargin
         let next = at
-        if (top < at)
-            next = top
+        if (top + padTop < at)
+            next = top + padTop
         else if (bottom > at + view.height)
             next = bottom - view.height
         else
@@ -167,6 +181,8 @@ QtObject {
         velocity = 0
         dampRate = 18
         targetY = limit(next)
+        lastWrittenY = view.contentY
+        hasWritten = true
         frame.running = true
     }
 }
