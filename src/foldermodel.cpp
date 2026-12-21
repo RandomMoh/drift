@@ -53,8 +53,9 @@ QString cleanTypeText(const QMimeType &mime, const QFileInfo &info) {
     return comment;
 }
 
-ReadResult readDirectory(const QString &path) {
+ReadResult readDirectory(const QString &path, quint64 generation) {
     ReadResult result;
+    result.generation = generation;
     const QFileInfo folder(path);
     if (!folder.isDir()) {
         result.error = QObject::tr("This folder doesn't exist.");
@@ -65,6 +66,7 @@ ReadResult readDirectory(const QString &path) {
         return result;
     }
     QMimeDatabase mimes;
+    const QLocale locale;
     const auto infos = QDir(path).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
     result.entries.reserve(infos.size());
     for (const QFileInfo &info : infos) {
@@ -75,11 +77,13 @@ ReadResult readDirectory(const QString &path) {
         entry.isLink = info.isSymLink();
         entry.hidden = entry.name.startsWith('.') || info.isHidden();
         entry.modified = info.lastModified();
+        entry.modifiedText = locale.toString(entry.modified, QLocale::ShortFormat);
         if (entry.isDir) {
             entry.kind = "folder";
             entry.typeText = QObject::tr("Folder");
         } else {
             entry.size = info.size();
+            entry.sizeText = locale.formattedDataSize(entry.size, 1, QLocale::DataSizeSIFormat);
             const QMimeType mime = mimes.mimeTypeForFile(info, QMimeDatabase::MatchExtension);
             entry.kind = kindFor(mime, info);
             entry.typeText = cleanTypeText(mime, info);
@@ -102,6 +106,18 @@ FolderModel::FolderModel(QObject *parent) : QAbstractListModel(parent) {
     m_typedReset.setSingleShot(true);
     m_typedReset.setInterval(900);
     connect(&m_typedReset, &QTimer::timeout, this, [this] { m_typed.clear(); });
+    // Clear stale rows only if a slow folder (e.g. network mount) takes >120ms to read.
+    m_clearTimer.setSingleShot(true);
+    m_clearTimer.setInterval(120);
+    connect(&m_clearTimer, &QTimer::timeout, this, [this] {
+        if (!m_loading || m_rows.isEmpty())
+            return;
+        beginResetModel();
+        m_all.clear();
+        m_rows.clear();
+        endResetModel();
+        emit countChanged();
+    });
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_refresh.start(); });
     connect(&m_reader, &QFutureWatcherBase::finished, this, &FolderModel::finishRead);
 }
@@ -131,9 +147,8 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const {
     case IsDirRole: return e.isDir;
     case IsLinkRole: return e.isLink;
     case SizeRole: return e.size;
-    case SizeTextRole:
-        return e.isDir ? QString() : QLocale().formattedDataSize(e.size, 1, QLocale::DataSizeSIFormat);
-    case ModifiedTextRole: return QLocale().toString(e.modified, QLocale::ShortFormat);
+    case SizeTextRole: return e.sizeText;
+    case ModifiedTextRole: return e.modifiedText;
     case TypeTextRole: return e.typeText;
     case KindRole: return e.kind;
     case SelectedRole: return m_selected.contains(e.path);
@@ -222,17 +237,13 @@ void FolderModel::load(const QString &path) {
             m_watcher.removePaths(m_watcher.directories());
         m_path = clean;
         m_pendingSelect.clear();
-        // The old folder's rows must not show while the new one is read.
-        beginResetModel();
-        m_all.clear();
-        m_rows.clear();
-        endResetModel();
+        m_folderSwitched = true;
         m_selected.clear();
         m_currentPath.clear();
         m_anchorPath.clear();
         m_error.clear();
+        m_clearTimer.start();
         emit pathChanged();
-        emit countChanged();
         emit selectionChanged();
         emit currentChanged();
         emit errorChanged();
@@ -251,11 +262,15 @@ void FolderModel::startRead() {
         m_loading = true;
         emit loadingChanged();
     }
-    m_reader.setFuture(QtConcurrent::run(readDirectory, m_path));
+    const quint64 gen = ++m_readGen;
+    m_reader.setFuture(QtConcurrent::run(readDirectory, m_path, gen));
 }
 
 void FolderModel::finishRead() {
     const ReadResult result = m_reader.result();
+    if (result.generation != m_readGen)
+        return;
+    m_clearTimer.stop();
     m_all = result.entries;
     if (m_error != result.error) {
         m_error = result.error;
@@ -318,23 +333,36 @@ void FolderModel::rebuild() {
 // that went are removed and the new ones inserted, so a view can animate each
 // change. Only when the order itself changed (a new sort) is everything redone.
 void FolderModel::applyRows(const QList<Entry> &rows) {
+    const bool switched = m_folderSwitched;
+    m_folderSwitched = false;
+    if (switched || m_rows.isEmpty()) {
+        beginResetModel();
+        m_rows = rows;
+        endResetModel();
+        return;
+    }
+
     QHash<QString, int> position;
+    position.reserve(rows.size());
     for (int i = 0; i < rows.size(); ++i)
         position.insert(rows.at(i).path, i);
 
     int last = -1;
+    int keptCount = 0;
     bool sameOrder = true;
     for (const Entry &old : std::as_const(m_rows)) {
         const auto it = position.constFind(old.path);
         if (it == position.constEnd())
             continue;
+        ++keptCount;
         if (it.value() < last) {
             sameOrder = false;
             break;
         }
         last = it.value();
     }
-    if (!sameOrder) {
+    const int diffCount = (m_rows.size() - keptCount) + (rows.size() - keptCount);
+    if (!sameOrder || diffCount > 32) {
         beginResetModel();
         m_rows = rows;
         endResetModel();

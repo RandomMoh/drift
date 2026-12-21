@@ -108,6 +108,13 @@ Backend::Backend(const QString &settingsFile, const QString &startPath, bool use
         m_measuringSize = false;
         emit folderSizeChanged();
     });
+    connect(&m_previewWatcher, &QFutureWatcherBase::finished, this, [this] {
+        const auto res = m_previewWatcher.result();
+        if (res.first != m_previewGen)
+            return;
+        m_previewInfo = res.second;
+        emit previewInfoChanged();
+    });
 
     // Opening a drive from the sidebar mounts it first, then goes there.
     connect(&m_drives, &Drives::opened, this, &Backend::goTo);
@@ -152,6 +159,7 @@ Backend::~Backend() {
     if (m_measureCancel)
         m_measureCancel->store(true, std::memory_order_relaxed);
     m_measureWatcher.waitForFinished();
+    m_previewWatcher.waitForFinished();
 }
 
 QString Backend::normalized(const QString &input) const {
@@ -1287,7 +1295,42 @@ void Backend::undoLastAction() {
         return;
     }
 
-    if (act.kind == UndoAction::Rename || act.kind == UndoAction::Move) {
+    if (act.kind == UndoAction::Move) {
+        runJob(
+            [act] {
+                JobResult r;
+                for (int i = act.pairs.size() - 1; i >= 0; --i) {
+                    const QString &orig = act.pairs.at(i).first;
+                    const QString &curr = act.pairs.at(i).second;
+                    if (!QFileInfo::exists(curr) && !QFileInfo(curr).isSymLink())
+                        continue;
+                    QDir().mkpath(QFileInfo(orig).absolutePath());
+                    QString err;
+                    if (FileOps::moveEntry(curr, orig, &err)) {
+                        r.movedPairs.prepend(qMakePair(orig, curr));
+                        r.created << orig;
+                        ++r.done;
+                    } else if (r.error.isEmpty()) {
+                        r.error = err;
+                    }
+                }
+                return r;
+            },
+            [this, act](const JobResult &r) {
+                if (!r.movedPairs.isEmpty()) {
+                    m_redoStack << UndoAction{act.kind, act.label, r.movedPairs};
+                    emit undoChanged();
+                    activeModel()->selectAfterLoad(r.created);
+                    refresh();
+                    notify(tr("Undid %1").arg(act.label.toLower()));
+                } else if (!r.error.isEmpty()) {
+                    notify(r.error, true);
+                }
+            });
+        return;
+    }
+
+    if (act.kind == UndoAction::Rename) {
         QList<QPair<QString, QString>> reversed;
         QStringList restored;
         QString err;
@@ -1333,7 +1376,39 @@ void Backend::redoLastAction() {
     const UndoAction act = m_redoStack.takeLast();
     emit undoChanged();
 
-    if (act.kind == UndoAction::Rename || act.kind == UndoAction::Move) {
+    if (act.kind == UndoAction::Move) {
+        runJob(
+            [act] {
+                JobResult r;
+                for (const auto &p : act.pairs) {
+                    if (!QFileInfo::exists(p.first) && !QFileInfo(p.first).isSymLink())
+                        continue;
+                    QString err;
+                    if (FileOps::moveEntry(p.first, p.second, &err)) {
+                        r.movedPairs << p;
+                        r.created << p.second;
+                        ++r.done;
+                    } else if (r.error.isEmpty()) {
+                        r.error = err;
+                    }
+                }
+                return r;
+            },
+            [this, act](const JobResult &r) {
+                if (!r.movedPairs.isEmpty()) {
+                    m_undoStack << UndoAction{act.kind, act.label, r.movedPairs};
+                    emit undoChanged();
+                    activeModel()->selectAfterLoad(r.created);
+                    refresh();
+                    notify(tr("Redid %1").arg(act.label.toLower()));
+                } else if (!r.error.isEmpty()) {
+                    notify(r.error, true);
+                }
+            });
+        return;
+    }
+
+    if (act.kind == UndoAction::Rename) {
         QList<QPair<QString, QString>> donePairs;
         QStringList created;
         QString err;
@@ -1723,7 +1798,8 @@ QVariantMap Backend::properties(const QString &path) const {
         const int items = QDir(path).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System).size();
         map["contents"] = tr("%Ln items", "", items);
     } else {
-        const QMimeType mime = QMimeDatabase().mimeTypeForFile(info, QMimeDatabase::MatchExtension);
+        static QMimeDatabase mimes;
+        const QMimeType mime = mimes.mimeTypeForFile(info, QMimeDatabase::MatchExtension);
         const QString comment = mime.comment();
         map["type"] = (comment.isEmpty() || comment.compare("unknown", Qt::CaseInsensitive) == 0) ? tr("File") : comment;
         map["size"] = formatSize(info.size()) + " (" + QLocale().toString(info.size()) + " B)";
@@ -1754,6 +1830,91 @@ QVariantMap Backend::properties(const QString &path) const {
         }
     }
     return map;
+}
+
+void Backend::requestPreview(const QString &path) {
+    const quint64 gen = ++m_previewGen;
+    if (path.isEmpty()) {
+        if (!m_previewInfo.isEmpty()) {
+            m_previewInfo.clear();
+            emit previewInfoChanged();
+        }
+        return;
+    }
+    const int row = m_model.indexOfPath(path);
+    const int row2 = m_secondaryModel.indexOfPath(path);
+    const QString kindHint = row >= 0 ? m_model.entryAt(row).kind
+                                      : (row2 >= 0 ? m_secondaryModel.entryAt(row2).kind : QString());
+    const QString trashDir = trashFolder();
+    const QString trashInfoDir = trashInfoFolder();
+
+    m_previewWatcher.setFuture(QtConcurrent::run([path, kindHint, trashDir, trashInfoDir, gen] {
+        const QFileInfo info(path);
+        const QLocale locale;
+        QVariantMap map;
+        map["path"] = path;
+        map["name"] = info.fileName().isEmpty() ? path : info.fileName();
+        map["location"] = info.absolutePath();
+        map["isDir"] = info.isDir();
+        map["isExecutable"] = !info.isDir() && info.isExecutable();
+        QString kind = kindHint;
+        if (info.isDir()) {
+            kind = QStringLiteral("folder");
+            map["kind"] = kind;
+            map["type"] = QObject::tr("Folder");
+            const int items = QDir(path).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System).size();
+            map["contents"] = QObject::tr("%Ln items", "", items);
+        } else {
+            QMimeDatabase mimes;
+            const QMimeType mime = mimes.mimeTypeForFile(info, QMimeDatabase::MatchExtension);
+            const QString comment = mime.comment();
+            map["type"] = (comment.isEmpty() || comment.compare("unknown", Qt::CaseInsensitive) == 0) ? QObject::tr("File") : comment;
+            map["size"] = locale.formattedDataSize(info.size(), 1, QLocale::DataSizeSIFormat) + " (" + locale.toString(info.size()) + " B)";
+            if (kind.isEmpty())
+                kind = QStringLiteral("file");
+            map["kind"] = kind;
+        }
+        if (info.isSymLink())
+            map["linkTarget"] = info.symLinkTarget();
+        map["modified"] = locale.toString(info.lastModified(), QLocale::LongFormat);
+        map["owner"] = info.owner();
+        const QFileDevice::Permissions p = info.permissions();
+        const struct { QFileDevice::Permission flag; char letter; } bits[] = {
+            {QFileDevice::ReadOwner, 'r'}, {QFileDevice::WriteOwner, 'w'}, {QFileDevice::ExeOwner, 'x'},
+            {QFileDevice::ReadGroup, 'r'}, {QFileDevice::WriteGroup, 'w'}, {QFileDevice::ExeGroup, 'x'},
+            {QFileDevice::ReadOther, 'r'}, {QFileDevice::WriteOther, 'w'}, {QFileDevice::ExeOther, 'x'}};
+        QString text;
+        for (const auto &bit : bits)
+            text += (p & bit.flag) ? QChar(bit.letter) : QChar('-');
+        map["permissions"] = text;
+        if (path.startsWith(trashDir + '/')) {
+            const QString infoPath = FileOps::joinPath(trashInfoDir, info.fileName() + ".trashinfo");
+            const DesktopApps::TrashMeta meta = DesktopApps::parseTrashInfo(infoPath);
+            if (meta.valid) {
+                QString formattedDate = meta.deletionDate;
+                const QDateTime dt = QDateTime::fromString(meta.deletionDate, Qt::ISODate);
+                if (dt.isValid())
+                    formattedDate = locale.toString(dt, QLocale::ShortFormat);
+                map["trashOriginal"] = meta.originalPath;
+                map["trashDeleted"] = formattedDate;
+            }
+        }
+        const bool isPdf = info.suffix().compare(QLatin1String("pdf"), Qt::CaseInsensitive) == 0;
+        map["isImage"] = (kind == QLatin1String("image") || kind == QLatin1String("video") || isPdf);
+        map["isArchive"] = (kind == QLatin1String("archive"));
+        QString snippet;
+        if (!info.isDir() && !isPdf && (kind == QLatin1String("text") || kind == QLatin1String("code") || kind == QLatin1String("file"))
+            && info.size() > 0 && info.size() <= 2 * 1024 * 1024) {
+            QFile f(path);
+            if (f.open(QIODevice::ReadOnly)) {
+                const QByteArray sample = f.read(3072);
+                if (!sample.contains('\0'))
+                    snippet = QString::fromUtf8(sample);
+            }
+        }
+        map["textSnippet"] = snippet;
+        return qMakePair(gen, map);
+    }));
 }
 
 QVariantMap Backend::previewData(const QString &path) const {

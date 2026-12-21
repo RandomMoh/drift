@@ -673,7 +673,8 @@ private slots:
         QVERIFY(QFileInfo::exists(dir.path() + "/left/img_a 1.txt"));
         QVERIFY(QFileInfo::exists(dir.path() + "/left/img_b 2.txt"));
         backend.undoLastAction();
-        QVERIFY(QFileInfo::exists(dir.path() + "/left/a.txt"));
+        QTRY_VERIFY(QFileInfo::exists(dir.path() + "/left/a.txt"));
+        QTRY_VERIFY(!backend.busy());
         QVERIFY(QFileInfo::exists(dir.path() + "/left/b.txt"));
 
         // Dual-pane split view + moveToOtherPane.
@@ -688,7 +689,8 @@ private slots:
         QTRY_VERIFY(!backend.busy());
         QVERIFY(!QFileInfo::exists(dir.path() + "/left/a.txt"));
         backend.undoLastAction();
-        QVERIFY(QFileInfo::exists(dir.path() + "/left/a.txt"));
+        QTRY_VERIFY(QFileInfo::exists(dir.path() + "/left/a.txt"));
+        QTRY_VERIFY(!backend.busy());
 
         // Async folder size measurement.
         backend.measureFolderSize(dir.path() + "/left");

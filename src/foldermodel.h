@@ -9,7 +9,7 @@
 #include <QTimer>
 
 struct Entry {
-    QString name, path, kind, typeText;
+    QString name, path, kind, typeText, sizeText, modifiedText;
     bool isDir = false, isLink = false, hidden = false;
     qint64 size = 0;
     QDateTime modified;
@@ -25,6 +25,7 @@ struct Entry {
 struct ReadResult {
     QList<Entry> entries;
     QString error;
+    quint64 generation = 0;
 };
 
 // The rows of one folder: read off the GUI thread, kept sorted and filtered,
@@ -147,8 +148,10 @@ private:
     bool m_descending = false, m_showHidden = false, m_loading = false;
     QCollator m_collator;
     QFileSystemWatcher m_watcher;
-    QTimer m_refresh, m_typedReset;
+    QTimer m_refresh, m_typedReset, m_clearTimer;
     QString m_typed;
     QSet<QString> m_rubberBase;
     QFutureWatcher<ReadResult> m_reader;
+    quint64 m_readGen = 0;
+    bool m_folderSwitched = false;
 };

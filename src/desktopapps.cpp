@@ -3,7 +3,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QMimeDatabase>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QProcess>
 #include <QSet>
 #include <QStandardPaths>
@@ -74,10 +77,60 @@ bool parseDesktopFile(const QString &filePath, AppEntry *out, QStringList *mimeT
     return true;
 }
 
+struct ParsedDesktop {
+    AppEntry entry;
+    QStringList mimeTypes;
+};
+
+struct DesktopCache {
+    QStringList dirs;
+    QList<qint64> dirMtimes;
+    QList<ParsedDesktop> parsed;
+};
+
+QList<ParsedDesktop> cachedDesktopFiles(const QStringList &dirs) {
+    QList<qint64> mtimes;
+    mtimes.reserve(dirs.size());
+    for (const QString &d : dirs)
+        mtimes << QFileInfo(d).lastModified().toMSecsSinceEpoch();
+
+    static QMutex mutex;
+    static DesktopCache cache;
+    {
+        QMutexLocker lock(&mutex);
+        if (cache.dirs == dirs && cache.dirMtimes == mtimes && !cache.parsed.isEmpty())
+            return cache.parsed;
+    }
+
+    QSet<QString> seenIds;
+    QList<ParsedDesktop> parsed;
+    for (const QString &dirPath : dirs) {
+        const auto files = QDir(dirPath).entryInfoList({QStringLiteral("*.desktop")}, QDir::Files);
+        for (const QFileInfo &df : files) {
+            if (seenIds.contains(df.fileName()))
+                continue;
+            seenIds.insert(df.fileName());
+            AppEntry app;
+            QStringList appMimes;
+            if (!parseDesktopFile(df.filePath(), &app, &appMimes))
+                continue;
+            parsed << ParsedDesktop{app, appMimes};
+        }
+    }
+
+    {
+        QMutexLocker lock(&mutex);
+        cache.dirs = dirs;
+        cache.dirMtimes = mtimes;
+        cache.parsed = parsed;
+    }
+    return parsed;
+}
+
 } // namespace
 
 QList<AppEntry> appsForFile(const QString &filePath, const QStringList &searchDirs) {
-    QMimeDatabase db;
+    static QMimeDatabase db;
     const QFileInfo fi(filePath);
     const QMimeType mime = fi.isDir() ? db.mimeTypeForName(QStringLiteral("inode/directory"))
                                       : db.mimeTypeForFile(fi, QMimeDatabase::MatchDefault);
@@ -89,26 +142,18 @@ QList<AppEntry> appsForFile(const QString &filePath, const QStringList &searchDi
     }
 
     const QStringList dirs = searchDirs.isEmpty() ? defaultAppDirs() : searchDirs;
-    QSet<QString> seenIds;
+    const QList<ParsedDesktop> parsed = cachedDesktopFiles(dirs);
     QList<AppEntry> entries;
-    for (const QString &dirPath : dirs) {
-        const auto files = QDir(dirPath).entryInfoList({QStringLiteral("*.desktop")}, QDir::Files);
-        for (const QFileInfo &df : files) {
-            if (seenIds.contains(df.fileName()))
-                continue;
-            seenIds.insert(df.fileName());
-            AppEntry app;
-            QStringList appMimes;
-            if (!parseDesktopFile(df.filePath(), &app, &appMimes))
-                continue;
-            for (const QString &m : appMimes) {
-                if (targetMimes.contains(m)) {
-                    app.recommended = true;
-                    break;
-                }
+    entries.reserve(parsed.size());
+    for (const ParsedDesktop &item : parsed) {
+        AppEntry app = item.entry;
+        for (const QString &m : item.mimeTypes) {
+            if (targetMimes.contains(m)) {
+                app.recommended = true;
+                break;
             }
-            entries << app;
         }
+        entries << app;
     }
     std::sort(entries.begin(), entries.end(), [](const AppEntry &a, const AppEntry &b) {
         if (a.recommended != b.recommended)
@@ -143,13 +188,13 @@ bool launchApp(const QString &desktopPath, const QStringList &filePaths) {
 bool setDefaultApp(const QString &desktopId, const QString &filePath) {
     if (desktopId.isEmpty() || filePath.isEmpty())
         return false;
-    QMimeDatabase db;
+    static QMimeDatabase db;
     const QFileInfo fi(filePath);
     const QMimeType mime = fi.isDir() ? db.mimeTypeForName(QStringLiteral("inode/directory"))
                                       : db.mimeTypeForFile(fi, QMimeDatabase::MatchDefault);
     if (!mime.isValid())
         return false;
-    return QProcess::execute(QStringLiteral("xdg-mime"), {QStringLiteral("default"), desktopId, mime.name()}) == 0;
+    return QProcess::startDetached(QStringLiteral("xdg-mime"), {QStringLiteral("default"), desktopId, mime.name()});
 }
 
 TrashMeta parseTrashInfo(const QString &trashInfoPath, const QString &trashRoot) {

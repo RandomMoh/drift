@@ -46,6 +46,7 @@ public:
     static bool isSystemMount(const QString &root);
 
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE QVariantList mountedDrives() const;
     // Mounts the volume if it isn't, then reports where it is.
     Q_INVOKABLE void open(int row);
     Q_INVOKABLE void unmount(int row);

@@ -62,6 +62,7 @@ class Backend : public QObject {
     Q_PROPERTY(qint64 measuredBytes READ measuredBytes NOTIFY folderSizeChanged)
     Q_PROPERTY(int measuredItems READ measuredItems NOTIFY folderSizeChanged)
     Q_PROPERTY(bool measuringSize READ measuringSize NOTIFY folderSizeChanged)
+    Q_PROPERTY(QVariantMap previewInfo READ previewInfo NOTIFY previewInfoChanged)
 
 public:
     // Tests pass their own settings file and a start folder, and no system bus.
@@ -121,6 +122,7 @@ public:
     qint64 measuredBytes() const { return m_measuredBytes; }
     int measuredItems() const { return m_measuredItems; }
     bool measuringSize() const { return m_measuringSize; }
+    QVariantMap previewInfo() const { return m_previewInfo; }
 
     // Moving around.
     Q_INVOKABLE void goTo(const QString &where);
@@ -185,6 +187,7 @@ public:
     Q_INVOKABLE QString nameError(const QString &name, const QString &original) const;
 
     Q_INVOKABLE void measureFolderSize(const QString &path);
+    Q_INVOKABLE void requestPreview(const QString &path);
     Q_INVOKABLE QVariantMap properties(const QString &path) const;
     Q_INVOKABLE QVariantMap previewData(const QString &path) const;
     Q_INVOKABLE QVariantMap trashInfo(const QString &path) const;
@@ -215,6 +218,7 @@ signals:
     void bookmarksChanged();
     void recentPathsChanged();
     void folderSizeChanged();
+    void previewInfoChanged();
 
 private:
     struct Tab {
@@ -308,4 +312,7 @@ private:
     bool m_measuringSize = false;
     std::shared_ptr<std::atomic_bool> m_measureCancel;
     QFutureWatcher<QPair<QString, FileOps::MeasureResult>> m_measureWatcher;
+    QVariantMap m_previewInfo;
+    quint64 m_previewGen = 0;
+    QFutureWatcher<QPair<quint64, QVariantMap>> m_previewWatcher;
 };

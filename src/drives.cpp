@@ -203,11 +203,35 @@ void Drives::refresh() {
 
 void Drives::setVolumes(const QList<Volume> &volumes) {
     const int before = m_volumes.size();
+    bool sameTopology = (before == volumes.size());
+    for (int i = 0; sameTopology && i < before; ++i) {
+        if (m_volumes.at(i).object != volumes.at(i).object)
+            sameTopology = false;
+    }
+    if (sameTopology) {
+        m_volumes = volumes;
+        if (before > 0)
+            emit dataChanged(index(0), index(before - 1));
+        return;
+    }
     beginResetModel();
     m_volumes = volumes;
     endResetModel();
     if (before != m_volumes.size())
         emit countChanged();
+}
+
+QVariantList Drives::mountedDrives() const {
+    QVariantList list;
+    for (const Volume &v : m_volumes) {
+        if (!v.mountPath.isEmpty()) {
+            list << QVariantMap{
+                {QStringLiteral("name"), v.name},
+                {QStringLiteral("path"), v.mountPath},
+            };
+        }
+    }
+    return list;
 }
 
 int Drives::rowOf(const QString &object) const {
