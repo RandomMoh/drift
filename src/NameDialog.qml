@@ -76,13 +76,40 @@ Dialog {
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
 
-        TextField {
-            id: field
-            objectName: "nameField"
+        Rectangle {
             Layout.fillWidth: true
-            placeholderText: qsTr("Name")
-            Material.accent: theme.accent
-            onAccepted: if (dlg.problem === "") dlg.accept()
+            Layout.preferredHeight: 36
+            radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
+            color: theme.background
+            border.color: field.text !== "" && dlg.problem !== ""
+                          ? theme.colors.red
+                          : (field.activeFocus ? theme.accent : theme.borderSubtle)
+            border.width: 1
+            Behavior on border.color { ColorAnimation { duration: 100 } }
+
+            TextInput {
+                id: field
+                objectName: "nameField"
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                verticalAlignment: TextInput.AlignVCenter
+                color: theme.foreground
+                selectionColor: theme.accent
+                selectedTextColor: theme.accentForeground
+                font.pixelSize: 13
+                clip: true
+                selectByMouse: true
+                onAccepted: if (dlg.problem === "") dlg.accept()
+                Keys.onEscapePressed: dlg.reject()
+                Label {
+                    visible: !parent.text
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Name")
+                    color: theme.dim
+                    font: parent.font
+                }
+            }
         }
         Label {
             Layout.fillWidth: true

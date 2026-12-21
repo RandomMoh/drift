@@ -52,7 +52,7 @@ Dialog {
         startSpin.value = 1
         refreshPreview()
         open()
-        findField.forceActiveFocus()
+        findField.focusInput()
     }
 
     function refreshPreview() {
@@ -93,40 +93,55 @@ Dialog {
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
 
+        component BatchInput: Rectangle {
+            id: inpBox
+            property alias text: inp.text
+            property string placeholder: ""
+            signal edited()
+            function focusInput() { inp.forceActiveFocus() }
+
+            Layout.fillWidth: true
+            Layout.preferredHeight: 34
+            radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
+            color: theme.background
+            border.color: inp.activeFocus ? theme.accent : theme.borderSubtle
+            border.width: 1
+            Behavior on border.color { ColorAnimation { duration: 100 } }
+
+            TextInput {
+                id: inp
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                verticalAlignment: TextInput.AlignVCenter
+                color: theme.foreground
+                selectionColor: theme.accent
+                selectedTextColor: theme.accentForeground
+                font.pixelSize: 13
+                clip: true
+                selectByMouse: true
+                onTextChanged: inpBox.edited()
+                Keys.onEscapePressed: dlg.reject()
+                Label {
+                    visible: !parent.text
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: inpBox.placeholder
+                    color: theme.dim
+                    font: parent.font
+                }
+            }
+        }
+
         GridLayout {
             Layout.fillWidth: true
             columns: 2
             columnSpacing: 10
             rowSpacing: 8
 
-            TextField {
-                id: findField
-                Layout.fillWidth: true
-                placeholderText: qsTr("Find")
-                font.pixelSize: 13
-                onTextChanged: dlg.refreshPreview()
-            }
-            TextField {
-                id: replaceField
-                Layout.fillWidth: true
-                placeholderText: qsTr("Replace with")
-                font.pixelSize: 13
-                onTextChanged: dlg.refreshPreview()
-            }
-            TextField {
-                id: prefixField
-                Layout.fillWidth: true
-                placeholderText: qsTr("Prefix")
-                font.pixelSize: 13
-                onTextChanged: dlg.refreshPreview()
-            }
-            TextField {
-                id: suffixField
-                Layout.fillWidth: true
-                placeholderText: qsTr("Suffix")
-                font.pixelSize: 13
-                onTextChanged: dlg.refreshPreview()
-            }
+            BatchInput { id: findField; placeholder: qsTr("Find"); onEdited: dlg.refreshPreview() }
+            BatchInput { id: replaceField; placeholder: qsTr("Replace with"); onEdited: dlg.refreshPreview() }
+            BatchInput { id: prefixField; placeholder: qsTr("Prefix"); onEdited: dlg.refreshPreview() }
+            BatchInput { id: suffixField; placeholder: qsTr("Suffix"); onEdited: dlg.refreshPreview() }
         }
 
         RowLayout {
@@ -165,13 +180,23 @@ Dialog {
             border.color: dlg.hasConflict ? theme.colors.red : theme.borderSubtle
             border.width: 1
 
+            SmoothScroller { id: batchScroller; view: batchList }
+
             ListView {
+                id: batchList
                 anchors.fill: parent
                 anchors.margins: 6
                 clip: true
+                interactive: false
+                boundsBehavior: Flickable.StopAtBounds
                 model: dlg.previewRows
                 spacing: 2
                 ScrollBar.vertical: DriftScrollBar {}
+
+                WheelHandler {
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: event => batchScroller.wheel(event)
+                }
 
                 delegate: RowLayout {
                     required property var modelData

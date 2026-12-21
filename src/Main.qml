@@ -26,8 +26,17 @@ ApplicationWindow {
     readonly property bool canShowPreview: width >= 860
     property bool drawerOpen: false
     property bool filterExpanded: false
+    property bool syncingFilter: false
     property string renamingPath: ""
     property var sidebarMenuTarget: ({})
+
+    function syncFilterFromFolder() {
+        if (filterField.text === win.folder.filter)
+            return
+        syncingFilter = true
+        filterField.text = win.folder.filter
+        syncingFilter = false
+    }
 
     // Keys that act on files stay off while a text input, inline rename, or modal is active.
     readonly property bool typing: pathBar.editing || filterField.activeFocus || renamingPath !== ""
@@ -295,7 +304,7 @@ ApplicationWindow {
                             font.pixelSize: 13
                             clip: true
                             selectByMouse: true
-                            onTextChanged: win.folder.filter = text
+                            onTextChanged: if (!win.syncingFilter) win.folder.filter = text
                             onActiveFocusChanged: if (!activeFocus && text === "") win.filterExpanded = false
                             Keys.onEscapePressed: { text = ""; win.filterExpanded = false; win.focusFiles() }
                             Keys.onDownPressed: win.focusFiles()
@@ -503,6 +512,7 @@ ApplicationWindow {
                             MouseArea {
                                 anchors.fill: parent
                                 z: -1
+                                cursorShape: Qt.PointingHandCursor
                                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                                 onClicked: mouse => {
                                     if (mouse.button === Qt.MiddleButton)
@@ -703,9 +713,11 @@ ApplicationWindow {
                                             navTransition.distance = dir * (win.rightToLeft ? -1 : 1) * 8
                                             navTransition.restart()
                                         }
-                                        if (filterField.text !== win.folder.filter)
-                                            filterField.text = win.folder.filter
+                                        win.syncFilterFromFolder()
                                         win.focusFiles()
+                                    }
+                                    function onActivePaneChanged() {
+                                        win.syncFilterFromFolder()
                                     }
                                 }
 
@@ -829,7 +841,8 @@ ApplicationWindow {
                                     MouseArea {
                                         anchors.fill: parent
                                         z: -1
-                                        onClicked: backend.activePane = 1
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: { backend.activePane = 1; win.focusFiles() }
                                     }
                                 }
 
@@ -868,6 +881,74 @@ ApplicationWindow {
                                             onRenameFinished: { win.renamingPath = ""; win.focusFiles() }
                                         }
                                     }
+
+                                    // Empty, filtered-empty, or error state for secondary split pane
+                                    ColumnLayout {
+                                        id: secondaryMessage
+                                        readonly property string text: backend.secondaryModel.error !== "" ? backend.secondaryModel.error
+                                            : (backend.secondaryModel.count === 0 && !backend.secondaryModel.loading
+                                               ? (backend.secondaryModel.filter !== "" ? qsTr("Nothing matches that filter.") : qsTr("This folder is empty."))
+                                               : "")
+                                        property string shown
+                                        onTextChanged: if (text !== "") shown = text
+                                        anchors.centerIn: parent
+                                        spacing: 10
+                                        opacity: text !== "" ? 1 : 0
+                                        visible: opacity > 0
+                                        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+                                        Glyph {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            Layout.preferredWidth: 32
+                                            Layout.preferredHeight: 32
+                                            name: backend.secondaryModel.error !== "" ? "warning" : "folder"
+                                            color: theme.dim
+                                            strokeWidth: 1.3
+                                        }
+                                        Label {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            text: secondaryMessage.shown
+                                            color: theme.dim
+                                            font.pixelSize: 13
+                                        }
+                                        RowLayout {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            spacing: 8
+                                            visible: backend.secondaryModel.error === "" && backend.secondaryModel.count === 0 && !backend.secondaryModel.loading
+
+                                            Button {
+                                                visible: backend.secondaryModel.filter !== ""
+                                                text: qsTr("Clear filter")
+                                                flat: true
+                                                font.pixelSize: 12
+                                                Material.roundedScale: theme.radius
+                                                Material.foreground: theme.accent
+                                                onClicked: {
+                                                    backend.activePane = 1
+                                                    backend.secondaryModel.filter = ""
+                                                    win.syncFilterFromFolder()
+                                                    win.focusFiles()
+                                                }
+                                            }
+                                            Button {
+                                                visible: backend.secondaryModel.filter === ""
+                                                text: qsTr("New folder")
+                                                flat: true
+                                                font.pixelSize: 12
+                                                Material.roundedScale: theme.radius
+                                                Material.foreground: theme.accent
+                                                onClicked: { backend.activePane = 1; win.startNewFolder() }
+                                            }
+                                            Button {
+                                                visible: backend.secondaryModel.filter === ""
+                                                text: qsTr("Open terminal here")
+                                                flat: true
+                                                font.pixelSize: 12
+                                                Material.roundedScale: theme.radius
+                                                onClicked: backend.openTerminal(backend.secondaryPath)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -891,10 +972,12 @@ ApplicationWindow {
 
                 // Responsive overlay sidebar drawer on narrow windows (< 760px)
                 Rectangle {
-                    visible: win.compact && drawerOpen
+                    opacity: win.compact && drawerOpen ? 1 : 0
+                    visible: opacity > 0
                     anchors.fill: parent
                     color: Qt.rgba(0, 0, 0, 0.38)
                     z: 20
+                    Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                     MouseArea {
                         anchors.fill: parent
                         onClicked: win.drawerOpen = false
@@ -907,7 +990,7 @@ ApplicationWindow {
                     height: parent.height
                     x: win.drawerOpen ? 0 : -width
                     z: 21
-                    Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                    Behavior on x { enabled: win.compact; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                     onNavigated: win.drawerOpen = false
                     onItemMenuRequested: (info, mx, my) => win.showSidebarMenu(info, mx, my)
                     Rectangle {
@@ -1205,8 +1288,8 @@ ApplicationWindow {
         leftPadding: 0
         rightPadding: 0
         margins: 8
-        width: Math.min(242, win.width - 16)
-        height: Math.min(Math.max(menuList.contentHeight + topPadding + bottomPadding, 36), win.height - 16)
+        width: Math.min(248, win.width - 16)
+        height: Math.min(Math.max(menuList.contentHeight + topPadding + bottomPadding, dm.calcHeight(), 36), win.height - 16)
         Material.roundedScale: theme.radius
         enter: Transition {
             ParallelAnimation {
@@ -1261,6 +1344,7 @@ ApplicationWindow {
             color: mi.lit
                    ? (mi.danger ? Qt.rgba(theme.colors.red.r, theme.colors.red.g, theme.colors.red.b, 0.14) : theme.hover)
                    : "transparent"
+            Behavior on color { ColorAnimation { duration: 70 } }
         }
 
         contentItem: RowLayout {
@@ -1827,12 +1911,21 @@ ApplicationWindow {
             radius: Math.min(8, theme.radius > 0 ? theme.radius : 6)
         }
 
+        SmoothScroller { id: helpScroller; view: helpFlick }
+
         Flickable {
+            id: helpFlick
             anchors.fill: parent
             contentHeight: helpCol.implicitHeight
             clip: true
+            interactive: false
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: DriftScrollBar {}
+
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => helpScroller.wheel(event)
+            }
 
             ColumnLayout {
                 id: helpCol
@@ -1863,7 +1956,7 @@ ApplicationWindow {
                         { keys: "Ctrl++ / Ctrl+-", action: qsTr("Resize icons") },
                         { keys: "Ctrl+H", action: qsTr("Show or hide hidden files") },
                         { keys: "Ctrl+D", action: qsTr("Pin or unpin folder") },
-                        { keys: "Ctrl+Z / Ctrl+⇧Z", action: qsTr("Undo and redo") },
+                        { keys: "Ctrl+Z / Ctrl+Shift+Z", action: qsTr("Undo and redo") },
                         { keys: "Ctrl+A", action: qsTr("Select everything") },
                         { keys: "Ctrl+C / X / V", action: qsTr("Copy, cut and paste") },
                         { keys: "Ctrl+Shift+C", action: qsTr("Copy path") },

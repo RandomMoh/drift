@@ -34,7 +34,18 @@ Dialog {
         border.color: theme.line
         radius: Math.min(8, theme.radius > 0 ? theme.radius : 6)
     }
-    standardButtons: Dialog.Close
+    footer: DialogButtonBox {
+        alignment: Qt.AlignRight
+        padding: 12
+        background: Item {}
+        Button {
+            text: qsTr("Close")
+            flat: true
+            Material.roundedScale: theme.radius
+            Material.foreground: theme.accent
+            DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+        }
+    }
 
     function show(values) {
         info = values
@@ -55,12 +66,21 @@ Dialog {
         return ""
     }
 
+    SmoothScroller { id: propScroller; view: propFlick }
+
     Flickable {
+        id: propFlick
         anchors.fill: parent
         contentHeight: propCol.implicitHeight
         clip: true
+        interactive: false
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: DriftScrollBar {}
+
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: event => propScroller.wheel(event)
+        }
 
         ColumnLayout {
             id: propCol
