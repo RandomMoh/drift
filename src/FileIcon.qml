@@ -57,7 +57,7 @@ Item {
             anchors.margins: 2
             asynchronous: true
             fillMode: Image.PreserveAspectFit
-            sourceSize: Qt.size(Math.max(64, width * 2), Math.max(64, height * 2))
+            sourceSize: Qt.size(256, 256)
             source: root.thumbCapable ? backend.thumbSource(root.path) : ""
         }
     }

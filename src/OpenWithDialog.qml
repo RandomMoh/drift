@@ -125,8 +125,22 @@ Dialog {
                 selectedTextColor: theme.accentForeground
                 font.pixelSize: 13
                 clip: true
+                selectByMouse: true
                 onTextChanged: dlg.applyFilter()
                 onAccepted: dlg.launchSelected()
+                Keys.onEscapePressed: dlg.reject()
+                Keys.onDownPressed: {
+                    if (dlg.filteredApps.length > 0) {
+                        dlg.selectedIndex = Math.min(dlg.filteredApps.length - 1, dlg.selectedIndex + 1)
+                        appList.positionViewAtIndex(dlg.selectedIndex, ListView.Contain)
+                    }
+                }
+                Keys.onUpPressed: {
+                    if (dlg.filteredApps.length > 0) {
+                        dlg.selectedIndex = Math.max(0, dlg.selectedIndex - 1)
+                        appList.positionViewAtIndex(dlg.selectedIndex, ListView.Contain)
+                    }
+                }
                 Label {
                     visible: !parent.text
                     anchors.verticalCenter: parent.verticalCenter
@@ -137,14 +151,23 @@ Dialog {
             }
         }
 
+        SmoothScroller { id: appScroller; view: appList }
+
         ListView {
             id: appList
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            interactive: false
+            boundsBehavior: Flickable.StopAtBounds
             model: dlg.filteredApps
             spacing: 2
             ScrollBar.vertical: DriftScrollBar {}
+
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => appScroller.wheel(event)
+            }
 
             delegate: Rectangle {
                 id: appRow
@@ -201,6 +224,7 @@ Dialog {
                 HoverHandler { id: rowHover }
                 MouseArea {
                     anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
                     onClicked: dlg.selectedIndex = appRow.index
                     onDoubleClicked: { dlg.selectedIndex = appRow.index; dlg.launchSelected() }
                 }

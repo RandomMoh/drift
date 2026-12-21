@@ -19,6 +19,7 @@ FocusScope {
     readonly property bool showModified: width > 520
     readonly property bool showSize: width > 340
     readonly property int rowHeight: 36
+    readonly property bool isActivePane: !backend.splitView || backend.activePane === paneIndex
 
     function modifiersOf(mouse) {
         return (mouse.modifiers & Qt.ControlModifier) ? 1 : ((mouse.modifiers & Qt.ShiftModifier) ? 2 : 0)
@@ -81,7 +82,7 @@ FocusScope {
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 18
-            anchors.rightMargin: 18
+            anchors.rightMargin: list.ScrollBar.vertical.visible ? 22 : 18
             spacing: 12
             Item { Layout.preferredWidth: 20 }
             HeadingCell { Layout.fillWidth: true; Layout.minimumWidth: 120; text: qsTr("Name"); column: 0 }
@@ -171,8 +172,8 @@ FocusScope {
                 root.menuRequested(-1, pt.x, pt.y)
             }
         }
-        BandHandler { view: list; box: band; rowsIn: root.rowsIn; acceptedModifiers: Qt.NoModifier }
-        BandHandler { view: list; box: band; rowsIn: root.rowsIn; acceptedModifiers: Qt.ControlModifier; additive: true }
+        BandHandler { view: list; folder: root.folder; box: band; rowsIn: root.rowsIn; acceptedModifiers: Qt.NoModifier }
+        BandHandler { view: list; folder: root.folder; box: band; rowsIn: root.rowsIn; acceptedModifiers: Qt.ControlModifier; additive: true }
 
         Rectangle {
             id: band
@@ -207,7 +208,9 @@ FocusScope {
                 Drag.dragType: Drag.Automatic
                 Drag.supportedActions: Qt.MoveAction | Qt.CopyAction
                 Drag.active: !row.isRenaming && rowArea.drag.active
-                Drag.mimeData: ({ "text/uri-list": backend.uriListForPaths(row.selected ? root.folder.selectedPaths() : [row.path]) })
+                Drag.mimeData: rowArea.drag.active
+                               ? ({ "text/uri-list": backend.uriListForPaths(row.selected ? root.folder.selectedPaths() : [row.path]) })
+                               : ({})
             }
 
             Rectangle {
@@ -229,7 +232,8 @@ FocusScope {
                     height: row.selected ? Math.max(0, parent.height - 12) : 0
                     anchors.verticalCenter: parent.verticalCenter
                     radius: 1
-                    color: theme.accent
+                    color: root.isActivePane ? theme.accent : theme.dim
+                    opacity: root.isActivePane ? 1 : 0.6
                     Behavior on height { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                 }
             }
@@ -237,7 +241,7 @@ FocusScope {
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 18
-                anchors.rightMargin: 18
+                anchors.rightMargin: list.ScrollBar.vertical.visible ? 22 : 18
                 spacing: 12
                 opacity: row.cut ? 0.42 : (row.hidden ? 0.58 : 1)
 
@@ -404,6 +408,9 @@ FocusScope {
 
     Connections {
         target: root.folder
+        function onPathChanged() { scroller.stop() }
+        function onSortChanged() { scroller.stop() }
+        function onFilterChanged() { scroller.stop() }
         function onCurrentChanged() {
             const row = root.folder.currentRow
             if (row >= 0)

@@ -13,7 +13,7 @@ Rectangle {
     readonly property var folder: backend.activeModel
     readonly property int picked: folder.selectedCount
     readonly property string targetPath: picked === 1 ? folder.firstSelectedPath : (picked === 0 ? backend.activePath : "")
-    property var info: ({})
+    readonly property var info: backend.previewInfo
     readonly property string totalSizeText: {
         if (!info.isDir || !info.path)
             return ""
@@ -26,24 +26,49 @@ Rectangle {
         return ""
     }
 
-    function refreshInfo() {
-        if (!visible)
-            return
-        info = targetPath !== "" ? backend.previewData(targetPath) : ({})
-        if (info.isDir && info.path)
-            backend.measureFolderSize(info.path)
+    Timer {
+        id: previewDebounce
+        interval: 60
+        onTriggered: {
+            if (!root.visible)
+                return
+            backend.requestPreview(root.targetPath)
+        }
     }
 
-    onVisibleChanged: refreshInfo()
-    onTargetPathChanged: refreshInfo()
-    Connections {
-        target: root.folder
-        function onSelectionChanged() { root.refreshInfo() }
-        function onCountChanged() { root.refreshInfo() }
+    Timer {
+        id: measureDebounce
+        interval: 140
+        onTriggered: {
+            if (root.visible && root.info.isDir && root.info.path && root.info.path === root.targetPath)
+                backend.measureFolderSize(root.info.path)
+        }
     }
+
+    function scheduleRefresh() {
+        if (!visible) {
+            previewDebounce.stop()
+            measureDebounce.stop()
+            return
+        }
+        previewDebounce.restart()
+    }
+
+    onVisibleChanged: {
+        if (visible)
+            backend.requestPreview(targetPath)
+        else {
+            previewDebounce.stop()
+            measureDebounce.stop()
+        }
+    }
+    onTargetPathChanged: scheduleRefresh()
     Connections {
         target: backend
-        function onPathChanged() { root.refreshInfo() }
+        function onPreviewInfoChanged() {
+            if (root.visible && root.info.isDir && root.info.path === root.targetPath)
+                measureDebounce.restart()
+        }
     }
 
     ColumnLayout {

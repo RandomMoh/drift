@@ -58,6 +58,7 @@ Popup {
         // Places
         const placeDefs = [
             { id: "home", name: qsTr("Home"), glyph: "home" },
+            { id: "desktop", name: qsTr("Desktop"), glyph: "desktop" },
             { id: "documents", name: qsTr("Documents"), glyph: "text" },
             { id: "downloads", name: qsTr("Downloads"), glyph: "download" },
             { id: "pictures", name: qsTr("Pictures"), glyph: "image" },
@@ -75,6 +76,14 @@ Popup {
         const bms = backend.bookmarks
         for (let i = 0; i < bms.length; ++i)
             list.push({ title: bms[i].name, subtitle: bms[i].path, group: qsTr("Bookmarks"), glyph: "bookmark", id: "goTo", payload: bms[i].path })
+
+        // Mounted drives & network mounts
+        const drives = backend.drives.mountedDrives()
+        for (let i = 0; i < drives.length; ++i)
+            list.push({ title: drives[i].name, subtitle: drives[i].path, group: qsTr("Drives"), glyph: "drive", id: "goTo", payload: drives[i].path })
+        const nets = backend.drives.networkMounts
+        for (let i = 0; i < nets.length; ++i)
+            list.push({ title: nets[i].name, subtitle: nets[i].path, group: qsTr("Network"), glyph: "network", id: "goTo", payload: nets[i].path })
 
         // Recent folders
         const recents = backend.recentPaths
@@ -147,12 +156,16 @@ Popup {
                     onAccepted: pop.runSelected()
                     Keys.onEscapePressed: pop.close()
                     Keys.onDownPressed: {
-                        if (pop.filtered.length > 0)
+                        if (pop.filtered.length > 0) {
                             pop.selectedIndex = (pop.selectedIndex + 1) % pop.filtered.length
+                            cmdList.positionViewAtIndex(pop.selectedIndex, ListView.Contain)
+                        }
                     }
                     Keys.onUpPressed: {
-                        if (pop.filtered.length > 0)
+                        if (pop.filtered.length > 0) {
                             pop.selectedIndex = (pop.selectedIndex - 1 + pop.filtered.length) % pop.filtered.length
+                            cmdList.positionViewAtIndex(pop.selectedIndex, ListView.Contain)
+                        }
                     }
                     Label {
                         visible: !parent.text
@@ -171,15 +184,25 @@ Popup {
             }
         }
 
+        SmoothScroller { id: cmdScroller; view: cmdList }
+
         ListView {
+            id: cmdList
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.margins: 6
             clip: true
+            interactive: false
+            boundsBehavior: Flickable.StopAtBounds
             model: pop.filtered
             currentIndex: pop.selectedIndex
             spacing: 2
             ScrollBar.vertical: DriftScrollBar {}
+
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => cmdScroller.wheel(event)
+            }
 
             delegate: Rectangle {
                 id: cmdRow
@@ -239,6 +262,7 @@ Popup {
                 HoverHandler { id: cmdHov }
                 MouseArea {
                     anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
                     onClicked: { pop.selectedIndex = cmdRow.index; pop.runSelected() }
                 }
             }

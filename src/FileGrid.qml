@@ -10,6 +10,7 @@ FocusScope {
     property string panePath: backend.path
     property int paneIndex: 0
     property string renamingPath: ""
+    readonly property bool isActivePane: !backend.splitView || backend.activePane === paneIndex
     signal menuRequested(int row, real mx, real my)
     signal paneFocused(int pane)
     signal renameFinished()
@@ -123,8 +124,8 @@ FocusScope {
                 root.menuRequested(-1, pt.x, pt.y)
             }
         }
-        BandHandler { view: grid; box: band; rowsIn: root.rowsIn; acceptedModifiers: Qt.NoModifier }
-        BandHandler { view: grid; box: band; rowsIn: root.rowsIn; acceptedModifiers: Qt.ControlModifier; additive: true }
+        BandHandler { view: grid; folder: root.folder; box: band; rowsIn: root.rowsIn; acceptedModifiers: Qt.NoModifier }
+        BandHandler { view: grid; folder: root.folder; box: band; rowsIn: root.rowsIn; acceptedModifiers: Qt.ControlModifier; additive: true }
 
         Rectangle {
             id: band
@@ -156,7 +157,9 @@ FocusScope {
                 Drag.dragType: Drag.Automatic
                 Drag.supportedActions: Qt.MoveAction | Qt.CopyAction
                 Drag.active: !tile.isRenaming && tileArea.drag.active
-                Drag.mimeData: ({ "text/uri-list": backend.uriListForPaths(tile.selected ? root.folder.selectedPaths() : [tile.path]) })
+                Drag.mimeData: tileArea.drag.active
+                               ? ({ "text/uri-list": backend.uriListForPaths(tile.selected ? root.folder.selectedPaths() : [tile.path]) })
+                               : ({})
             }
 
             Rectangle {
@@ -166,7 +169,8 @@ FocusScope {
                 radius: Math.min(7, theme.radius > 0 ? theme.radius : 5)
                 color: tileDrop.containsDrag ? theme.selected
                      : (tile.selected ? theme.selected : (hover.hovered ? theme.hover : "transparent"))
-                border.color: (tile.selected || tileDrop.containsDrag) ? theme.accent : "transparent"
+                border.color: tileDrop.containsDrag ? theme.accent
+                            : (tile.selected ? (root.isActivePane ? theme.accent : theme.line) : "transparent")
                 border.width: 1
                 Behavior on color { ColorAnimation { duration: 90 } }
             }
@@ -306,6 +310,9 @@ FocusScope {
 
     Connections {
         target: root.folder
+        function onPathChanged() { scroller.stop() }
+        function onSortChanged() { scroller.stop() }
+        function onFilterChanged() { scroller.stop() }
         function onCurrentChanged() {
             const row = root.folder.currentRow
             if (row >= 0) {

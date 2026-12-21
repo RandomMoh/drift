@@ -16,6 +16,7 @@ Popup {
     Material.roundedScale: theme.radius
 
     property int selectedIndex: 0
+    property string lastSearchRoot: ""
     readonly property var searcher: backend.searcher
 
     enter: Transition {
@@ -36,6 +37,13 @@ Popup {
         open()
         queryInput.forceActiveFocus()
         queryInput.selectAll()
+        if (lastSearchRoot !== backend.activePath) {
+            lastSearchRoot = backend.activePath
+            if (queryInput.text.trim() !== "")
+                debounce.restart()
+            else
+                searcher.clear()
+        }
     }
 
     function activateResult(index) {
@@ -97,12 +105,16 @@ Popup {
                     onAccepted: pop.activateResult(pop.selectedIndex)
                     Keys.onEscapePressed: pop.close()
                     Keys.onDownPressed: {
-                        if (pop.searcher.count > 0)
+                        if (pop.searcher.count > 0) {
                             pop.selectedIndex = Math.min(pop.searcher.count - 1, pop.selectedIndex + 1)
+                            resList.positionViewAtIndex(pop.selectedIndex, ListView.Contain)
+                        }
                     }
                     Keys.onUpPressed: {
-                        if (pop.searcher.count > 0)
+                        if (pop.searcher.count > 0) {
                             pop.selectedIndex = Math.max(0, pop.selectedIndex - 1)
+                            resList.positionViewAtIndex(pop.selectedIndex, ListView.Contain)
+                        }
                     }
                     Label {
                         visible: !parent.text
@@ -141,15 +153,24 @@ Popup {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
+            SmoothScroller { id: resScroller; view: resList }
+
             ListView {
                 id: resList
                 anchors.fill: parent
                 anchors.margins: 6
                 clip: true
+                interactive: false
+                boundsBehavior: Flickable.StopAtBounds
                 model: pop.searcher.results
                 currentIndex: pop.selectedIndex
                 spacing: 2
                 ScrollBar.vertical: DriftScrollBar {}
+
+                WheelHandler {
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: event => resScroller.wheel(event)
+                }
 
                 delegate: Rectangle {
                     id: rowItem
@@ -197,6 +218,7 @@ Popup {
                     HoverHandler { id: rowHov }
                     MouseArea {
                         anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
                         onClicked: pop.activateResult(rowItem.index)
                     }
                 }
