@@ -47,6 +47,9 @@ class FolderModel : public QAbstractListModel {
     Q_PROPERTY(bool sortDescending READ sortDescending NOTIFY sortChanged)
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
+    Q_PROPERTY(bool directoriesOnly READ directoriesOnly WRITE setDirectoriesOnly NOTIFY chooserFilterChanged)
+    Q_PROPERTY(QStringList globFilters READ globFilters WRITE setGlobFilters NOTIFY chooserFilterChanged)
+    Q_PROPERTY(QStringList mimeFilters READ mimeFilters WRITE setMimeFilters NOTIFY chooserFilterChanged)
 
 public:
     enum Roles {
@@ -86,6 +89,12 @@ public:
     void setShowHidden(bool show);
     QString filter() const { return m_filter; }
     void setFilter(const QString &filter);
+    bool directoriesOnly() const { return m_directoriesOnly; }
+    void setDirectoriesOnly(bool only);
+    QStringList globFilters() const { return m_globFilters; }
+    void setGlobFilters(const QStringList &globs);
+    QStringList mimeFilters() const { return m_mimeFilters; }
+    void setMimeFilters(const QStringList &mimes);
 
     Entry entryAt(int row) const { return m_rows.value(row); }
     Q_INVOKABLE int indexOfPath(const QString &path) const;
@@ -130,6 +139,7 @@ signals:
     void sortChanged();
     void showHiddenChanged();
     void filterChanged();
+    void chooserFilterChanged();
 
 private:
     void startRead();
@@ -145,7 +155,8 @@ private:
     QString m_currentPath, m_anchorPath, m_filter, m_error;
     QStringList m_pendingSelect;
     int m_sortColumn = Name;
-    bool m_descending = false, m_showHidden = false, m_loading = false;
+    bool m_descending = false, m_showHidden = false, m_loading = false, m_directoriesOnly = false;
+    QStringList m_globFilters, m_mimeFilters;
     QCollator m_collator;
     QFileSystemWatcher m_watcher;
     QTimer m_refresh, m_typedReset, m_clearTimer;

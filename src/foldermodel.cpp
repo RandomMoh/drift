@@ -287,10 +287,50 @@ void FolderModel::finishRead() {
 
 void FolderModel::rebuild() {
     const QString needle = m_filter.trimmed();
+    QList<QRegularExpression> globRegexes;
+    if (!m_globFilters.isEmpty()) {
+        globRegexes.reserve(m_globFilters.size());
+        for (const QString &g : std::as_const(m_globFilters)) {
+            if (g == QLatin1String("*") || g == QLatin1String("*.*")) {
+                globRegexes.clear();
+                break;
+            }
+            globRegexes << QRegularExpression(QRegularExpression::wildcardToRegularExpression(g),
+                                              QRegularExpression::CaseInsensitiveOption);
+        }
+    }
+    static QMimeDatabase mimes;
+    const bool hasFileFilter = !globRegexes.isEmpty() || !m_mimeFilters.isEmpty();
+
     QList<Entry> rows;
     for (const Entry &e : std::as_const(m_all)) {
         if (e.hidden && !m_showHidden)
             continue;
+        if (m_directoriesOnly && !e.isDir)
+            continue;
+        if (!e.isDir && hasFileFilter) {
+            bool matched = false;
+            for (const QRegularExpression &re : std::as_const(globRegexes)) {
+                if (re.match(e.name).hasMatch()) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched && !m_mimeFilters.isEmpty()) {
+                const QMimeType mt = mimes.mimeTypeForFile(e.name, QMimeDatabase::MatchExtension);
+                const QString mname = mt.name();
+                for (const QString &mf : std::as_const(m_mimeFilters)) {
+                    if (mf == QLatin1String("*/*") || mf == mname
+                        || (mf.endsWith(QLatin1String("/*")) && mname.startsWith(mf.left(mf.size() - 1)))
+                        || mt.inherits(mf)) {
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            if (!matched)
+                continue;
+        }
         if (!needle.isEmpty() && !e.name.contains(needle, Qt::CaseInsensitive))
             continue;
         rows << e;
@@ -425,6 +465,30 @@ void FolderModel::setFilter(const QString &filter) {
     m_filter = filter;
     rebuild();
     emit filterChanged();
+}
+
+void FolderModel::setDirectoriesOnly(bool only) {
+    if (only == m_directoriesOnly)
+        return;
+    m_directoriesOnly = only;
+    rebuild();
+    emit chooserFilterChanged();
+}
+
+void FolderModel::setGlobFilters(const QStringList &globs) {
+    if (globs == m_globFilters)
+        return;
+    m_globFilters = globs;
+    rebuild();
+    emit chooserFilterChanged();
+}
+
+void FolderModel::setMimeFilters(const QStringList &mimes) {
+    if (mimes == m_mimeFilters)
+        return;
+    m_mimeFilters = mimes;
+    rebuild();
+    emit chooserFilterChanged();
 }
 
 void FolderModel::applySelection(const QSet<QString> &next) {

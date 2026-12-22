@@ -15,6 +15,7 @@
 #include <QUrl>
 
 #include "backend.h"
+#include "portal.h"
 #include "theme.h"
 #include "thumbnails.h"
 #include "translator.h"
@@ -30,20 +31,33 @@ int main(int argc, char *argv[]) {
     QQuickStyle::setStyle("Material");
 
     const QStringList args = app.arguments().mid(1);
+    const bool chooserMode = args.contains(QStringLiteral("--chooser")) || args.contains(QStringLiteral("chooser"));
+    const bool fmServiceMode = args.contains(QStringLiteral("--file-manager-service"));
     const bool forceNewWindow = args.contains(QStringLiteral("--new-window"));
     QString startArg;
     for (const QString &a : args) {
-        if (!a.startsWith(QLatin1Char('-'))) {
+        if (!a.startsWith(QLatin1Char('-')) && a != QLatin1String("chooser")) {
             startArg = a;
             break;
         }
+    }
+
+    if (chooserMode) {
+        app.setQuitOnLastWindowClosed(false);
+        Translator translator;
+        app.installTranslator(&translator);
+        Theme theme;
+        FileChooserPortal portal(&theme, &translator);
+        if (!portal.registerOnBus())
+            return 1;
+        return app.exec();
     }
 
     const bool lookMode = !qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT").isEmpty();
     const QString serverName = QStringLiteral("drift-instance-") + qEnvironmentVariable("USER", QStringLiteral("default"));
 
     // Route launches to an existing Drift window as a new tab unless --new-window is given.
-    if (!lookMode && !forceNewWindow) {
+    if (!lookMode && !forceNewWindow && !fmServiceMode) {
         QLocalSocket client;
         client.connectToServer(serverName);
         if (client.waitForConnected(150)) {
@@ -71,20 +85,56 @@ int main(int argc, char *argv[]) {
     if (engine.rootObjects().isEmpty())
         return 1;
 
+    auto raiseWindow = [&engine] {
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
+            window->show();
+            window->raise();
+            window->requestActivate();
+        }
+    };
+
+    FileManagerService fmService;
+    if (!lookMode) {
+        fmService.registerOnBus();
+        QObject::connect(&fmService, &FileManagerService::showFoldersRequested, &app, [&backend, raiseWindow](const QStringList &paths) {
+            for (int i = 0; i < paths.size(); ++i) {
+                if (i == 0 && backend.tabCount() == 1)
+                    backend.goTo(paths.at(i));
+                else
+                    backend.newTab(paths.at(i));
+            }
+            raiseWindow();
+        });
+        QObject::connect(&fmService, &FileManagerService::showItemsRequested, &app, [&backend, raiseWindow](const QStringList &paths) {
+            if (!paths.isEmpty())
+                backend.revealPath(paths.first());
+            raiseWindow();
+        });
+        QObject::connect(&fmService, &FileManagerService::showPropertiesRequested, &app, [&backend, &engine, raiseWindow](const QString &path) {
+            if (!path.isEmpty()) {
+                backend.revealPath(path);
+                if (QObject *root = engine.rootObjects().constFirst())
+                    QMetaObject::invokeMethod(root, "showProperties", Q_ARG(QVariant, path));
+            }
+            raiseWindow();
+        });
+    }
+
     QLocalServer ipcServer;
     if (!lookMode && !forceNewWindow) {
         QLocalServer::removeServer(serverName);
         if (ipcServer.listen(serverName)) {
-            QObject::connect(&ipcServer, &QLocalServer::newConnection, &app, [&ipcServer, &backend, &engine] {
+            QObject::connect(&ipcServer, &QLocalServer::newConnection, &app, [&ipcServer, &backend, raiseWindow] {
                 while (auto *sock = ipcServer.nextPendingConnection()) {
-                    QObject::connect(sock, &QLocalSocket::readyRead, sock, [sock, &backend, &engine] {
+                    QObject::connect(sock, &QLocalSocket::readyRead, sock, [sock, &backend, raiseWindow] {
                         const QString target = QString::fromUtf8(sock->readLine()).trimmed();
-                        if (!target.isEmpty() && QFileInfo(target).isDir())
-                            backend.newTab(target);
-                        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
-                            window->raise();
-                            window->requestActivate();
+                        if (!target.isEmpty()) {
+                            if (QFileInfo(target).isDir())
+                                backend.newTab(target);
+                            else if (QFileInfo::exists(target))
+                                backend.revealPath(target);
                         }
+                        raiseWindow();
                         sock->disconnectFromServer();
                     });
                     QObject::connect(sock, &QLocalSocket::disconnected, sock, &QObject::deleteLater);
