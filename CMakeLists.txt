@@ -37,4 +37,9 @@ include(GNUInstallDirs)
 install(TARGETS drift RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES share/drift.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES share/drift.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(FILES share/drift.portal DESTINATION ${CMAKE_INSTALL_DATADIR}/xdg-desktop-portal/portals)
+install(FILES
+  share/org.freedesktop.impl.portal.desktop.drift.service
+  share/org.freedesktop.FileManager1.service
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/drift)

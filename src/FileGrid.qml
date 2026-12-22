@@ -10,10 +10,12 @@ FocusScope {
     property string panePath: backend.path
     property int paneIndex: 0
     property string renamingPath: ""
+    property bool chooserMode: false
     readonly property bool isActivePane: !backend.splitView || backend.activePane === paneIndex
     signal menuRequested(int row, real mx, real my)
     signal paneFocused(int pane)
     signal renameFinished()
+    signal itemActivated(int row)
 
     function modifiersOf(mouse) {
         return (mouse.modifiers & Qt.ControlModifier) ? 1 : ((mouse.modifiers & Qt.ShiftModifier) ? 2 : 0)
@@ -303,7 +305,14 @@ FocusScope {
                         root.folder.select(tile.index, 0)
                     }
                 }
-                onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) backend.activateInPane(root.paneIndex, tile.index) }
+                onDoubleClicked: mouse => {
+                    if (mouse.button !== Qt.LeftButton)
+                        return
+                    if (root.chooserMode)
+                        root.itemActivated(tile.index)
+                    else
+                        backend.activateInPane(root.paneIndex, tile.index)
+                }
             }
         }
     }
@@ -339,7 +348,12 @@ FocusScope {
         case Qt.Key_Home: root.folder.selectEdge(false, extend); break
         case Qt.Key_End: root.folder.selectEdge(true, extend); break
         case Qt.Key_Return:
-        case Qt.Key_Enter: backend.openSelected(); break
+        case Qt.Key_Enter:
+            if (root.chooserMode)
+                root.itemActivated(root.folder.currentRow)
+            else
+                backend.openSelected()
+            break
         default:
             if (event.text.length > 0 && event.text.charCodeAt(0) >= 32
                     && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {

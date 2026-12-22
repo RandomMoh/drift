@@ -11,9 +11,11 @@ FocusScope {
     property string panePath: backend.path
     property int paneIndex: 0
     property string renamingPath: ""
+    property bool chooserMode: false
     signal menuRequested(int row, real mx, real my)
     signal paneFocused(int pane)
     signal renameFinished()
+    signal itemActivated(int row)
 
     readonly property bool showType: width > 760
     readonly property bool showModified: width > 520
@@ -401,7 +403,14 @@ FocusScope {
                         root.folder.select(row.index, 0)
                     }
                 }
-                onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) backend.activateInPane(root.paneIndex, row.index) }
+                onDoubleClicked: mouse => {
+                    if (mouse.button !== Qt.LeftButton)
+                        return
+                    if (root.chooserMode)
+                        root.itemActivated(row.index)
+                    else
+                        backend.activateInPane(root.paneIndex, row.index)
+                }
             }
         }
     }
@@ -433,7 +442,12 @@ FocusScope {
         case Qt.Key_Home: root.folder.selectEdge(false, extend); break
         case Qt.Key_End: root.folder.selectEdge(true, extend); break
         case Qt.Key_Return:
-        case Qt.Key_Enter: backend.openSelected(); break
+        case Qt.Key_Enter:
+            if (root.chooserMode)
+                root.itemActivated(root.folder.currentRow)
+            else
+                backend.openSelected()
+            break
         default:
             if (event.text.length > 0 && event.text.charCodeAt(0) >= 32
                     && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
