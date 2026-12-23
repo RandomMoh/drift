@@ -66,8 +66,9 @@ QString label(const QString &kind) {
     return tr("Other");
 }
 
-QString ByName::of(const QFileInfo &info) {
-    const QString suffix = info.suffix().toLower();
+QString ByName::of(const QString &fileName) {
+    const int dot = fileName.lastIndexOf('.');
+    const QString suffix = dot < 0 ? QString() : fileName.mid(dot + 1).toLower();
     if (suffix.isEmpty())
         return QStringLiteral("file");
     const auto known = m_known.constFind(suffix);

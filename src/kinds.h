@@ -18,7 +18,8 @@ QString label(const QString &kind);
 // a hundred thousand files. Each thread keeps its own.
 class ByName {
 public:
-    QString of(const QFileInfo &info);
+    QString of(const QFileInfo &info) { return of(info.fileName()); }
+    QString of(const QString &fileName);
 
 private:
     QHash<QString, QString> m_known;
