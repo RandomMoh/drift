@@ -24,7 +24,7 @@ struct Entry {
 
 struct ReadResult {
     QList<Entry> entries;
-    QString error;
+    QString error, branch;
     quint64 generation = 0;
 };
 
@@ -43,6 +43,8 @@ class FolderModel : public QAbstractListModel {
     Q_PROPERTY(int currentRow READ currentRow NOTIFY currentChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    // The git branch the folder is on, or nothing outside a repository.
+    Q_PROPERTY(QString branch READ branch NOTIFY branchChanged)
     Q_PROPERTY(int sortColumn READ sortColumn NOTIFY sortChanged)
     Q_PROPERTY(bool sortDescending READ sortDescending NOTIFY sortChanged)
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
@@ -83,6 +85,8 @@ public:
     int currentRow() const { return indexOfPath(m_currentPath); }
     bool loading() const { return m_loading; }
     QString error() const { return m_error; }
+    QString branch() const { return m_branch; }
+    static QString branchOf(const QString &path);
     int sortColumn() const { return m_sortColumn; }
     bool sortDescending() const { return m_descending; }
     bool showHidden() const { return m_showHidden; }
@@ -136,6 +140,7 @@ signals:
     void currentChanged();
     void loadingChanged();
     void errorChanged();
+    void branchChanged();
     void sortChanged();
     void showHiddenChanged();
     void filterChanged();
@@ -152,7 +157,7 @@ private:
     QString m_path;
     QList<Entry> m_all, m_rows;
     QSet<QString> m_selected, m_cutPaths;
-    QString m_currentPath, m_anchorPath, m_filter, m_error;
+    QString m_currentPath, m_anchorPath, m_filter, m_error, m_branch;
     QStringList m_pendingSelect;
     int m_sortColumn = Name;
     bool m_descending = false, m_showHidden = false, m_loading = false, m_directoriesOnly = false;

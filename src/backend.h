@@ -47,6 +47,8 @@ class Backend : public QObject {
     Q_PROPERTY(int jobCount READ jobCount NOTIFY jobsChanged)
     Q_PROPERTY(double totalProgress READ totalProgress NOTIFY jobsChanged)
     Q_PROPERTY(qint64 freeBytes READ freeBytes NOTIFY freeChanged)
+    // How full the disk under the open folder is, 0 to 1, or -1 when unknown.
+    Q_PROPERTY(double diskUsed READ diskUsed NOTIFY freeChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
     Q_PROPERTY(bool noticeIsError READ noticeIsError NOTIFY noticeChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged)
@@ -106,6 +108,7 @@ public:
     int jobCount() const { return m_jobs.size(); }
     double totalProgress() const;
     qint64 freeBytes() const { return m_free; }
+    double diskUsed() const { return m_diskUsed; }
     QString notice() const { return m_notice; }
     bool noticeIsError() const { return m_noticeIsError; }
     bool canUndo() const { return !m_undoStack.isEmpty(); }
@@ -138,6 +141,9 @@ public:
     Q_INVOKABLE void up();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE QString placePath(const QString &id) const;
+    // Reads the names of the folders inside `path` off the GUI thread, then
+    // foldersListed says what they are.
+    Q_INVOKABLE void listFolders(const QString &path);
 
     // Tabs.
     Q_INVOKABLE void newTab(const QString &where = {});
@@ -203,6 +209,7 @@ public:
     Q_INVOKABLE QString uriListForPaths(const QStringList &paths) const;
 
 signals:
+    void foldersListed(const QString &path, const QStringList &names);
     void pathChanged();
     void secondaryPathChanged();
     void activePathChanged();
@@ -311,6 +318,7 @@ private:
     int m_nextJobId = 1;
     QList<ActiveJob> m_jobs;
     qint64 m_free = -1;
+    double m_diskUsed = -1;
     QString m_notice;
     bool m_noticeIsError = false;
     bool m_toastUndo = false;

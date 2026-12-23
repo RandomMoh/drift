@@ -542,6 +542,35 @@ private slots:
         QCOMPARE(model.selectedPaths(), QStringList({dir.path() + "/cherry.txt"}));
     }
 
+    void folderModelKnowsTheBranch() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"repo/.git/", "repo/src/deep/", "plain/", "worktree/"});
+        write(dir.path() + "/repo/.git/HEAD", "ref: refs/heads/fix/tides\n");
+        QCOMPARE(FolderModel::branchOf(dir.path() + "/repo"), QString("fix/tides"));
+        QCOMPARE(FolderModel::branchOf(dir.path() + "/repo/src/deep"), QString("fix/tides"));
+        QCOMPARE(FolderModel::branchOf(dir.path() + "/plain"), QString());
+        // A worktree points elsewhere, and a detached head shows its commit.
+        write(dir.path() + "/worktree/.git", "gitdir: " + dir.path().toUtf8() + "/repo/.git\n");
+        write(dir.path() + "/repo/.git/HEAD", "0123456789abcdef\n");
+        QCOMPARE(FolderModel::branchOf(dir.path() + "/worktree"), QString("0123456"));
+
+        FolderModel model;
+        model.load(dir.path() + "/repo");
+        QTRY_COMPARE(model.branch(), QString("0123456"));
+        model.load(dir.path() + "/plain");
+        QTRY_COMPARE(model.branch(), QString());
+    }
+
+    void backendListsFoldersForThePathBar() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"b10/", "b2/", ".secret/", "file.txt"});
+        Backend backend(dir.filePath("settings.ini"), dir.path(), false);
+        QSignalSpy listed(&backend, &Backend::foldersListed);
+        backend.listFolders(dir.path());
+        QTRY_COMPARE(listed.count(), 1);
+        QCOMPARE(listed.first().at(1).toStringList(), QStringList({"b2", "b10"}));
+    }
+
     void folderModelFollowsTheDisk() {
         QTemporaryDir dir;
         populate(dir.path(), {"one.txt"});

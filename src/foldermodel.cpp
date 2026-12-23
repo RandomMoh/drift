@@ -65,6 +65,7 @@ ReadResult readDirectory(const QString &path, quint64 generation) {
         result.error = QObject::tr("You don't have permission to open this folder.");
         return result;
     }
+    result.branch = FolderModel::branchOf(path);
     QMimeDatabase mimes;
     const QLocale locale;
     const auto infos = QDir(path).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
@@ -94,6 +95,27 @@ ReadResult readDirectory(const QString &path, quint64 generation) {
 }
 
 } // namespace
+
+QString FolderModel::branchOf(const QString &path) {
+    for (QDir dir(path);;) {
+        QString git = dir.filePath(".git");
+        const QFileInfo info(git);
+        // A worktree or submodule has a file there that says where the real one is.
+        if (info.isFile()) {
+            QFile link(git);
+            if (link.open(QIODevice::ReadOnly) && link.peek(8) == "gitdir: ")
+                git = dir.absoluteFilePath(QString::fromUtf8(link.readLine().mid(8)).trimmed());
+        }
+        QFile head(git + "/HEAD");
+        if (info.exists() && head.open(QIODevice::ReadOnly)) {
+            const QString text = QString::fromUtf8(head.readLine()).trimmed();
+            static const QString ref = QStringLiteral("ref: refs/heads/");
+            return text.startsWith(ref) ? text.mid(ref.size()) : text.left(7);
+        }
+        if (dir.isRoot() || !dir.cdUp())
+            return {};
+    }
+}
 
 FolderModel::FolderModel(QObject *parent) : QAbstractListModel(parent) {
     m_collator.setNumericMode(true);
@@ -275,6 +297,10 @@ void FolderModel::finishRead() {
     if (m_error != result.error) {
         m_error = result.error;
         emit errorChanged();
+    }
+    if (m_branch != result.branch) {
+        m_branch = result.branch;
+        emit branchChanged();
     }
     rebuild();
     if (!m_pendingSelect.isEmpty()) {

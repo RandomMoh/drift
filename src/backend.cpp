@@ -1,6 +1,7 @@
 #include "backend.h"
 
 #include <QClipboard>
+#include <QCollator>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -543,6 +544,21 @@ QString Backend::placePath(const QString &id) const {
     return (path == QDir::homePath() || !QFileInfo(path).isDir()) ? QString() : path;
 }
 
+void Backend::listFolders(const QString &path) {
+    const bool hidden = activeModel()->showHidden();
+    QtConcurrent::run([path, hidden] {
+        QDir::Filters filters = QDir::Dirs | QDir::NoDotAndDotDot;
+        if (hidden)
+            filters |= QDir::Hidden;
+        QStringList names = QDir(path).entryList(filters);
+        QCollator collator;
+        collator.setNumericMode(true);
+        collator.setCaseSensitivity(Qt::CaseInsensitive);
+        std::sort(names.begin(), names.end(), collator);
+        return names;
+    }).then(this, [this, path](const QStringList &names) { emit foldersListed(path, names); });
+}
+
 void Backend::setViewMode(int mode) {
     if (mode == m_viewMode)
         return;
@@ -630,6 +646,8 @@ void Backend::refreshFree() {
     const qint64 free = info.isValid() ? info.bytesAvailable() : -1;
     if (free != m_free) {
         m_free = free;
+        m_diskUsed = info.isValid() && info.bytesTotal() > 0
+                         ? std::clamp(1.0 - double(info.bytesFree()) / double(info.bytesTotal()), 0.0, 1.0) : -1.0;
         emit freeChanged();
     }
 }
