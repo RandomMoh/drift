@@ -1,4 +1,5 @@
 #include "foldermodel.h"
+#include "kinds.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -12,39 +13,6 @@
 #include <algorithm>
 
 namespace {
-
-bool isCodeExtension(const QString &ext) {
-    static const QSet<QString> exts{
-        "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "rs", "go", "py", "js", "jsx", "ts", "tsx",
-        "qml", "java", "kt", "swift", "rb", "php", "lua", "sh", "bash", "zsh", "fish", "nix",
-        "json", "toml", "yaml", "yml", "xml", "html", "css", "scss", "sql", "cmake", "zig", "dart"
-    };
-    return exts.contains(ext);
-}
-
-// What a file looks like in the window: the icon and the grouping follow it.
-QString kindFor(const QMimeType &mime, const QFileInfo &info) {
-    const QString name = mime.name();
-    if (name.startsWith("image/"))
-        return "image";
-    if (name.startsWith("audio/"))
-        return "audio";
-    if (name.startsWith("video/"))
-        return "video";
-    static const QRegularExpression archive("^application/.*(zip|tar|rar|7z|xz|bzip|zstd|gzip|compress)");
-    if (archive.match(name).hasMatch())
-        return "archive";
-    const QString ext = info.suffix().toLower();
-    if (isCodeExtension(ext) || name.contains("script") || name == "application/json" || name == "application/xml"
-        || name == "application/toml" || name.startsWith("text/x-"))
-        return "code";
-    if (mime.inherits("text/plain") || name == "application/pdf" || name.startsWith("application/vnd.oasis")
-        || name.startsWith("application/vnd.openxmlformats") || name == "application/msword")
-        return "text";
-    if (info.isExecutable() && !info.isDir())
-        return "exec";
-    return "file";
-}
 
 QString cleanTypeText(const QMimeType &mime, const QFileInfo &info) {
     QString comment = mime.comment();
@@ -131,7 +99,7 @@ ReadResult readDirectory(const QString &path, quint64 generation) {
             entry.size = info.size();
             entry.sizeText = locale.formattedDataSize(entry.size, 1, QLocale::DataSizeSIFormat);
             const QMimeType mime = mimes.mimeTypeForFile(info, QMimeDatabase::MatchExtension);
-            entry.kind = kindFor(mime, info);
+            entry.kind = Kinds::of(mime, info);
             entry.typeText = cleanTypeText(mime, info);
         }
         result.entries << entry;
