@@ -4,15 +4,69 @@
   "%1 doesn't exist.": "%1 findes ikke.",
   "%1 free": "%1 ledig",
   "%1 free of %2": "%1 ledig af %2",
+  "%1 isn't empty any more, so it was kept": "%1 er ikke længere tom, så den blev beholdt",
   "%1 isn't there any more.": "%1 findes ikke længere.",
   "%1 of %2 items": "%1 af %2 elementer",
   "%1%": "%1%",
   "%1/s": "%1/s",
+  "%Ln active": {
+    "one": "%Ln aktiv",
+    "other": "%Ln aktive"
+  },
+  "%Ln items": {
+    "one": "%Ln element",
+    "other": "%Ln elementer"
+  },
+  "%Ln items already exist in this folder.": {
+    "one": "%Ln element findes allerede i denne mappe.",
+    "other": "%Ln elementer findes allerede i denne mappe."
+  },
+  "%Ln items copied": {
+    "one": "%Ln element kopieret",
+    "other": "%Ln elementer kopieret"
+  },
+  "%Ln items deleted": {
+    "one": "%Ln element slettet",
+    "other": "%Ln elementer slettet"
+  },
+  "%Ln items duplicated": {
+    "one": "%Ln element duplikeret",
+    "other": "%Ln elementer duplikeret"
+  },
+  "%Ln items moved": {
+    "one": "%Ln element flyttet",
+    "other": "%Ln elementer flyttet"
+  },
+  "%Ln items moved to the trash": {
+    "one": "%Ln element flyttet til papirkurven",
+    "other": "%Ln elementer flyttet til papirkurven"
+  },
+  "%Ln items pasted": {
+    "one": "%Ln element indsat",
+    "other": "%Ln elementer indsat"
+  },
+  "%Ln items renamed": {
+    "one": "%Ln element omdøbt",
+    "other": "%Ln elementer omdøbt"
+  },
+  "%Ln items restored": {
+    "one": "%Ln element gendannet",
+    "other": "%Ln elementer gendannet"
+  },
+  "%Ln results": {
+    "one": "%Ln resultat",
+    "other": "%Ln resultater"
+  },
+  "%Ln selected": {
+    "one": "%Ln valgt",
+    "other": "%Ln valgt"
+  },
   "A folder can't be copied into itself.": "En mappe kan ikke kopieres ind i sig selv.",
   "A folder can't be put inside itself.": "En mappe kan ikke flyttes ind i sig selv.",
   "A name can't contain a slash.": "Et navn kan ikke indeholde en skråstreg.",
   "Action": "Handling",
   "Add sequential number": "Tilføj fortløbende nummer",
+  "All files": "Alle filer",
   "Allow executing as program": "Tillad kørsel som program",
   "Archive created": "Arkiv oprettet",
   "Back": "Tilbage",
@@ -51,6 +105,7 @@
   "Couldn't open a terminal.": "Kunne ikke åbne en terminal.",
   "Couldn't open with that application.": "Kunne ikke åbne med det program.",
   "Couldn't rename it. You may not have permission.": "Kunne ikke omdøbe. Du mangler muligvis tilladelse.",
+  "Couldn't replace %1.": "Kunne ikke erstatte %1.",
   "Couldn't restore %1.": "Kunne ikke gendanne %1.",
   "Couldn't unmount %1.": "Kunne ikke afmontere %1.",
   "Create": "Opret",
@@ -64,6 +119,7 @@
   "Documents": "Dokumenter",
   "Downloads": "Downloads",
   "Drives": "Drev",
+  "Drop folder to pin": "Slip mappe for at fastgøre",
   "Duplicate": "Duplikér",
   "Empty the trash?": "Tøm papirkurven?",
   "Empty trash": "Tøm papirkurven",
@@ -75,6 +131,7 @@
   "Extracted archive": "Arkiv udpakket",
   "File": "Fil",
   "File already exists": "Filen findes allerede",
+  "File name": "Filnavn",
   "Filter": "Filtrér",
   "Filter this folder": "Filtrér denne mappe",
   "Find": "Find",
@@ -148,21 +205,29 @@
   "Rename or batch rename": "Omdøb eller masseomdøb",
   "Rename…": "Omdøb…",
   "Replace": "Erstat",
+  "Replace existing file?": "Erstat eksisterende fil?",
   "Replace with": "Erstat med",
   "Resize icons": "Skift ikonstørrelse",
   "Resolve name conflicts before renaming.": "Løs navnekonflikter før omdøbning.",
   "Restore": "Gendan",
   "Restore tabs on startup": "Gendan faner ved opstart",
+  "Save": "Gem",
   "Search applications…": "Søg i programmer…",
   "Search inside %1…": "Søg i %1…",
   "Search subfolders": "Søg i undermapper",
   "Searching…": "Søger…",
+  "Select": "Vælg",
   "Select everything": "Markér alt",
+  "Select folder": "Vælg mappe",
   "Set as default for this file type": "Brug som standard til denne filtype",
   "Show hidden files": "Vis skjulte filer",
   "Show inspector": "Vis inspektør",
   "Show or hide hidden files": "Vis eller skjul skjulte filer",
   "Show or hide this list": "Vis eller skjul denne liste",
+  "Showing first %Ln results": {
+    "one": "Viser første %Ln resultat",
+    "other": "Viser første %Ln resultater"
+  },
   "Sidebar and inspector": "Sidepanel og inspektør",
   "Size": "Størrelse",
   "Skip": "Spring over",
@@ -173,6 +238,11 @@
   "Switch tabs": "Skift faner",
   "That name can't be used.": "Det navn kan ikke bruges.",
   "That name is too long.": "Navnet er for langt.",
+  "There isn't enough space for %1.": "Der er ikke plads nok til %1.",
+  "This can't be undone. %Ln items will be deleted.": {
+    "one": "Det kan ikke fortrydes. %Ln element bliver slettet.",
+    "other": "Det kan ikke fortrydes. %Ln elementer bliver slettet."
+  },
   "This folder doesn't exist.": "Denne mappe findes ikke.",
   "This folder is empty.": "Denne mappe er tom.",
   "Toggle inspector": "Skift inspektør",
@@ -189,79 +259,9 @@
   "Undo": "Fortryd",
   "Undo and redo": "Fortryd og gentag",
   "Unmount": "Afmonter",
-  "Up one folder": "Én mappe op",
-  "All files": "Alle filer",
-  "File name": "Filnavn",
-  "Replace existing file?": "Erstat eksisterende fil?",
-  "Save": "Gem",
-  "Select": "Vælg",
-  "Select folder": "Vælg mappe",
-  "Drop folder to pin": "Slip mappe for at fastgøre",
   "Unpin from Places": "Frigør fra Steder",
+  "Up one folder": "Én mappe op",
   "Videos": "Videoer",
   "You don't have permission to open this folder.": "Du har ikke tilladelse til at åbne denne mappe.",
-  "untitled.txt": "unavngivet.txt",
-  "%Ln active": {
-    "one": "%Ln aktiv",
-    "other": "%Ln aktive"
-  },
-  "%Ln items": {
-    "one": "%Ln element",
-    "other": "%Ln elementer"
-  },
-  "%Ln items already exist in this folder.": {
-    "one": "%Ln element findes allerede i denne mappe.",
-    "other": "%Ln elementer findes allerede i denne mappe."
-  },
-  "%Ln items copied": {
-    "one": "%Ln element kopieret",
-    "other": "%Ln elementer kopieret"
-  },
-  "%Ln items deleted": {
-    "one": "%Ln element slettet",
-    "other": "%Ln elementer slettet"
-  },
-  "%Ln items duplicated": {
-    "one": "%Ln element duplikeret",
-    "other": "%Ln elementer duplikeret"
-  },
-  "%Ln items moved": {
-    "one": "%Ln element flyttet",
-    "other": "%Ln elementer flyttet"
-  },
-  "%Ln items moved to the trash": {
-    "one": "%Ln element flyttet til papirkurven",
-    "other": "%Ln elementer flyttet til papirkurven"
-  },
-  "%Ln items pasted": {
-    "one": "%Ln element indsat",
-    "other": "%Ln elementer indsat"
-  },
-  "%Ln items renamed": {
-    "one": "%Ln element omdøbt",
-    "other": "%Ln elementer omdøbt"
-  },
-  "%Ln items restored": {
-    "one": "%Ln element gendannet",
-    "other": "%Ln elementer gendannet"
-  },
-  "%Ln results": {
-    "one": "%Ln resultat",
-    "other": "%Ln resultater"
-  },
-  "%Ln selected": {
-    "one": "%Ln valgt",
-    "other": "%Ln valgt"
-  },
-  "Showing first %Ln results": {
-    "one": "Viser første %Ln resultat",
-    "other": "Viser første %Ln resultater"
-  },
-  "This can't be undone. %Ln items will be deleted.": {
-    "one": "Det kan ikke fortrydes. %Ln element bliver slettet.",
-    "other": "Det kan ikke fortrydes. %Ln elementer bliver slettet."
-  },
-  "There isn't enough space for %1.": "Der er ikke plads nok til %1.",
-  "Couldn't replace %1.": "Kunne ikke erstatte %1.",
-  "%1 isn't empty any more, so it was kept": "%1 er ikke længere tom, så den blev beholdt"
+  "untitled.txt": "unavngivet.txt"
 }
