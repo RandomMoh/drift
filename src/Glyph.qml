@@ -75,6 +75,8 @@ Item {
         "archiveMark": "M10 3h4 M10 7h4 M10 11h4 M9 15h6v5H9z",
         "execMark": "M4 6l6 6-6 6 M13 18h7",
         "play": "M8 5l11 7-11 7z",
+        "map": "M4 4h16v16H4z M12.500 4v16 M12.500 13H20 M4 15h8.500",
+        "shelf": "M4 15h16 M4 15v4 M20 15v4 M7 15V7h4v8 M13 15V5h4v10",
         "command": "M7 7a2 2 0 1 1 2 2H7V7z M15 7a2 2 0 1 1 2 2h-2V7z M7 15a2 2 0 1 1 2-2v2H7z M15 15a2 2 0 1 1 2-2h-2v2z M9 9h6v6H9z"
     })
 

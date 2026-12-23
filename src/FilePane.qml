@@ -79,7 +79,8 @@ Rectangle {
         Loader {
             id: loader
             anchors.fill: parent
-            sourceComponent: backend.viewMode === 1 ? gridView : listView
+            // A file dialog has no use for the map.
+            sourceComponent: backend.viewMode === 1 ? gridView : (backend.viewMode === 2 && !root.chooserMode ? mapView : listView)
             onLoaded: if (root.front) root.focusView()
             transform: Translate { id: shift }
         }
@@ -109,6 +110,17 @@ Rectangle {
                 onRenameFinished: root.renameFinished()
                 chooserMode: root.chooserMode
                 onItemActivated: row => root.itemActivated(row)
+            }
+        }
+
+        Component {
+            id: mapView
+            SpaceMapView {
+                folder: root.folder
+                panePath: root.panePath
+                paneIndex: root.paneIndex
+                onPaneFocused: p => backend.activePane = p
+                onMenuRequested: (row, mx, my) => root.menuRequested(row, mx, my)
             }
         }
 
