@@ -214,8 +214,11 @@ QVariantMap Theme::kinds() const {
     QList<QColor> taken{plain};
     const auto nearest = [&taken](const QColor &c) {
         int least = INT_MAX;
-        for (const QColor &t : std::as_const(taken))
-            least = std::min(least, std::abs(c.red() - t.red()) + std::abs(c.green() - t.green()) + std::abs(c.blue() - t.blue()));
+        for (const QColor &t : std::as_const(taken)) {
+            const int turn = std::abs(c.hslHue() - t.hslHue());
+            least = std::min(least, std::abs(c.red() - t.red()) + std::abs(c.green() - t.green()) + std::abs(c.blue() - t.blue())
+                                        + 2 * std::min(turn, 360 - turn));
+        }
         return least;
     };
     // As strong as the theme's own colors, or a quiet theme gets one that shouts.
@@ -230,10 +233,13 @@ QVariantMap Theme::kinds() const {
     QVariantMap out{{"folder", accent()}, {"file", plain}};
     for (const auto &[kind, name] : wanted) {
         QColor pick = color(name);
-        if (nearest(pick) < 60)
+        // A dark theme's own color can be too dim to stand for anything.
+        if (nearest(pick) < 70 || (!m_light && contrast(pick, background()) < 3.5)) {
+            pick = plain;
             for (const QVariant &other : spare)
                 if (nearest(other.value<QColor>()) > nearest(pick))
                     pick = other.value<QColor>();
+        }
         taken << pick;
         out.insert(kind, pick);
     }
