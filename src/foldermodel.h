@@ -9,14 +9,18 @@
 #include <QTimer>
 
 struct Entry {
-    QString name, path, kind, typeText, sizeText, modifiedText;
+    QString name, path, kind, typeText, sizeText;
+    // What a folder is for ("download", "branch", ...), drawn on its front.
+    QString emblem;
     bool isDir = false, isLink = false, hidden = false;
     qint64 size = 0;
+    // How many entries a folder holds; -1 until counted, or when it isn't worth asking.
+    int items = -1;
     QDateTime modified;
 
     bool operator==(const Entry &o) const {
         return name == o.name && path == o.path && kind == o.kind && typeText == o.typeText
-               && isDir == o.isDir && isLink == o.isLink && hidden == o.hidden
+               && emblem == o.emblem && items == o.items && isDir == o.isDir && isLink == o.isLink && hidden == o.hidden
                && size == o.size && modified == o.modified;
     }
     bool operator!=(const Entry &o) const { return !(*this == o); }
@@ -45,6 +49,8 @@ class FolderModel : public QAbstractListModel {
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     // The git branch the folder is on, or nothing outside a repository.
     Q_PROPERTY(QString branch READ branch NOTIFY branchChanged)
+    // The biggest file in sight, which the size bars measure the others against.
+    Q_PROPERTY(qint64 largestFile READ largestFile NOTIFY largestFileChanged)
     Q_PROPERTY(int sortColumn READ sortColumn NOTIFY sortChanged)
     Q_PROPERTY(bool sortDescending READ sortDescending NOTIFY sortChanged)
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
@@ -67,6 +73,9 @@ public:
         SelectedRole,
         HiddenRole,
         CutRole,
+        EmblemRole,
+        ItemsRole,
+        StampRole,
     };
     enum Column { Name, Modified, Size, Type };
     Q_ENUM(Column)
@@ -85,6 +94,9 @@ public:
     int currentRow() const { return indexOfPath(m_currentPath); }
     bool loading() const { return m_loading; }
     QString error() const { return m_error; }
+    qint64 largestFile() const { return m_largest; }
+    // "Today, 14:02" for something recent, down to a plain date for something old.
+    static QString dateText(const QDateTime &when, const QDateTime &now, const QLocale &locale);
     QString branch() const { return m_branch; }
     static QString branchOf(const QString &path);
     int sortColumn() const { return m_sortColumn; }
@@ -141,6 +153,7 @@ signals:
     void loadingChanged();
     void errorChanged();
     void branchChanged();
+    void largestFileChanged();
     void sortChanged();
     void showHiddenChanged();
     void filterChanged();
@@ -149,6 +162,8 @@ signals:
 private:
     void startRead();
     void finishRead();
+    void countItems();
+    void waitForMidnight();
     void rebuild();
     void applyRows(const QList<Entry> &rows);
     void applySelection(const QSet<QString> &next);
@@ -169,5 +184,7 @@ private:
     QSet<QString> m_rubberBase;
     QFutureWatcher<ReadResult> m_reader;
     quint64 m_readGen = 0;
+    qint64 m_largest = 0;
+    QTimer m_midnight;
     bool m_folderSwitched = false;
 };

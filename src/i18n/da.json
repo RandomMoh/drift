@@ -263,6 +263,7 @@
   "They won't go to the trash, and this can't be undone.": "De ryger ikke i papirkurven, og det kan ikke fortrydes.",
   "This folder doesn't exist.": "Denne mappe findes ikke.",
   "This folder is empty.": "Denne mappe er tom.",
+  "Today, %1": "I dag %1",
   "Toggle inspector": "Skift inspektør",
   "Toggle sidebar": "Skift sidepanel",
   "Toggle split view": "Skift delt visning",
@@ -282,6 +283,7 @@
   "Up one folder": "Én mappe op",
   "Videos": "Videoer",
   "View": "Visning",
+  "Yesterday, %1": "I går %1",
   "You don't have permission to open this folder.": "Du har ikke tilladelse til at åbne denne mappe.",
   "untitled.txt": "unavngivet.txt"
 }

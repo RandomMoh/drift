@@ -1,10 +1,13 @@
 #include "foldermodel.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFileInfo>
 #include <QLocale>
 #include <QMimeDatabase>
 #include <QRegularExpression>
+#include <QStandardPaths>
+#include <QStorageInfo>
 #include <QtConcurrent>
 #include <algorithm>
 
@@ -53,6 +56,48 @@ QString cleanTypeText(const QMimeType &mime, const QFileInfo &info) {
     return comment;
 }
 
+// Marks the folders everyone has, and the ones git keeps.
+QString emblemFor(const QFileInfo &info) {
+    static const QHash<QString, QString> known = [] {
+        QHash<QString, QString> map;
+        const QList<std::pair<QStandardPaths::StandardLocation, const char *>> places{
+            {QStandardPaths::DesktopLocation, "desktop"}, {QStandardPaths::DocumentsLocation, "text"},
+            {QStandardPaths::DownloadLocation, "download"}, {QStandardPaths::MusicLocation, "audio"},
+            {QStandardPaths::PicturesLocation, "image"}, {QStandardPaths::MoviesLocation, "video"}};
+        for (const auto &[location, glyph] : places)
+            if (const QString path = QStandardPaths::writableLocation(location); path != QDir::homePath())
+                map.insert(path, glyph);
+        return map;
+    }();
+    if (const QString glyph = known.value(info.filePath()); !glyph.isEmpty())
+        return glyph;
+    return QFileInfo::exists(info.filePath() + "/.git") ? QStringLiteral("branch") : QString();
+}
+
+// Asking about every folder in turn is slow over a network.
+bool isFarAway(const QString &path) {
+    const QByteArray type = QStorageInfo(path).fileSystemType();
+    return type.startsWith("nfs") || type.startsWith("cifs") || type.startsWith("smb") || type.startsWith("fuse.")
+           || type == "9p";
+}
+
+QHash<QString, int> countEntries(const QStringList &folders) {
+    QHash<QString, int> counts;
+    if (folders.isEmpty() || isFarAway(folders.first()))
+        return counts;
+    for (const QString &folder : folders) {
+        const QDir dir(folder);
+        if (!dir.isReadable())
+            continue;
+        int count = 0;
+        // Hidden ones stay out, or an empty-looking folder would claim to hold something.
+        for (QDirIterator it(folder, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System); it.hasNext(); it.next())
+            ++count;
+        counts.insert(folder, count);
+    }
+    return counts;
+}
+
 ReadResult readDirectory(const QString &path, quint64 generation) {
     ReadResult result;
     result.generation = generation;
@@ -78,9 +123,9 @@ ReadResult readDirectory(const QString &path, quint64 generation) {
         entry.isLink = info.isSymLink();
         entry.hidden = entry.name.startsWith('.') || info.isHidden();
         entry.modified = info.lastModified();
-        entry.modifiedText = locale.toString(entry.modified, QLocale::ShortFormat);
         if (entry.isDir) {
             entry.kind = "folder";
+            entry.emblem = emblemFor(info);
             entry.typeText = QObject::tr("Folder");
         } else {
             entry.size = info.size();
@@ -117,6 +162,53 @@ QString FolderModel::branchOf(const QString &path) {
     }
 }
 
+QString FolderModel::dateText(const QDateTime &when, const QDateTime &now, const QLocale &locale) {
+    if (!when.isValid())
+        return {};
+    const QDate day = when.date(), today = now.date();
+    const QString time = locale.toString(when.time(), QLocale::ShortFormat);
+    if (day == today)
+        return tr("Today, %1").arg(time);
+    if (day == today.addDays(-1))
+        return tr("Yesterday, %1").arg(time);
+    // The locale's own short date says whether the month or the day comes first.
+    const QString order = locale.dateFormat(QLocale::ShortFormat);
+    const bool dayFirst = order.indexOf('d') < order.indexOf('M');
+    if (day.year() == today.year() && day < today)
+        return locale.toString(when, dayFirst ? "d MMM" : "MMM d") + ", " + time;
+    if (order.indexOf('y') < order.indexOf('M'))
+        return locale.toString(day, QLocale::ShortFormat);
+    return locale.toString(day, dayFirst ? "d MMM yyyy" : "MMM d, yyyy");
+}
+
+void FolderModel::waitForMidnight() {
+    const QDateTime now = QDateTime::currentDateTime();
+    m_midnight.start(int(now.msecsTo(now.date().addDays(1).startOfDay())) + 1000);
+}
+
+void FolderModel::countItems() {
+    QStringList folders;
+    for (const Entry &e : std::as_const(m_all))
+        if (e.isDir)
+            folders << e.path;
+    if (folders.isEmpty())
+        return;
+    const quint64 gen = m_readGen;
+    QtConcurrent::run(countEntries, folders).then(this, [this, gen](const QHash<QString, int> &counts) {
+        if (gen != m_readGen || counts.isEmpty())
+            return;
+        for (Entry &e : m_all)
+            e.items = counts.value(e.path, e.items);
+        for (int i = 0; i < m_rows.size(); ++i) {
+            const int items = counts.value(m_rows.at(i).path, -1);
+            if (items >= 0 && items != m_rows.at(i).items) {
+                m_rows[i].items = items;
+                emit dataChanged(index(i), index(i), {ItemsRole});
+            }
+        }
+    });
+}
+
 FolderModel::FolderModel(QObject *parent) : QAbstractListModel(parent) {
     m_collator.setNumericMode(true);
     m_collator.setCaseSensitivity(Qt::CaseInsensitive);
@@ -142,6 +234,14 @@ FolderModel::FolderModel(QObject *parent) : QAbstractListModel(parent) {
     });
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_refresh.start(); });
     connect(&m_reader, &QFutureWatcherBase::finished, this, &FolderModel::finishRead);
+    // "Today" stops being true at midnight.
+    m_midnight.setSingleShot(true);
+    connect(&m_midnight, &QTimer::timeout, this, [this] {
+        if (!m_rows.isEmpty())
+            emit dataChanged(index(0), index(int(m_rows.size()) - 1), {ModifiedTextRole});
+        waitForMidnight();
+    });
+    waitForMidnight();
 }
 
 QHash<int, QByteArray> FolderModel::roleNames() const {
@@ -156,7 +256,10 @@ QHash<int, QByteArray> FolderModel::roleNames() const {
             {KindRole, "kind"},
             {SelectedRole, "selected"},
             {HiddenRole, "hidden"},
-            {CutRole, "cut"}};
+            {CutRole, "cut"},
+            {EmblemRole, "emblem"},
+            {ItemsRole, "items"},
+            {StampRole, "stamp"}};
 }
 
 QVariant FolderModel::data(const QModelIndex &index, int role) const {
@@ -170,12 +273,15 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const {
     case IsLinkRole: return e.isLink;
     case SizeRole: return e.size;
     case SizeTextRole: return e.sizeText;
-    case ModifiedTextRole: return e.modifiedText;
+    case ModifiedTextRole: return dateText(e.modified, QDateTime::currentDateTime(), QLocale());
     case TypeTextRole: return e.typeText;
     case KindRole: return e.kind;
     case SelectedRole: return m_selected.contains(e.path);
     case HiddenRole: return e.hidden;
     case CutRole: return m_cutPaths.contains(e.path);
+    case EmblemRole: return e.emblem;
+    case ItemsRole: return e.items;
+    case StampRole: return QString::number(e.modified.toMSecsSinceEpoch(), 36);
     }
     return {};
 }
@@ -293,7 +399,14 @@ void FolderModel::finishRead() {
     if (result.generation != m_readGen)
         return;
     m_clearTimer.stop();
+    // Keep the counts already known, so the rows don't blink on a refresh.
+    QHash<QString, int> known;
+    for (const Entry &e : std::as_const(m_all))
+        if (e.items >= 0)
+            known.insert(e.path, e.items);
     m_all = result.entries;
+    for (Entry &e : m_all)
+        e.items = known.value(e.path, -1);
     if (m_error != result.error) {
         m_error = result.error;
         emit errorChanged();
@@ -309,6 +422,7 @@ void FolderModel::finishRead() {
     }
     m_loading = false;
     emit loadingChanged();
+    countItems();
 }
 
 void FolderModel::rebuild() {
@@ -377,6 +491,15 @@ void FolderModel::rebuild() {
             return m_collator.compare(a.name, b.name) < 0;
         return m_descending ? c > 0 : c < 0;
     });
+
+    qint64 largest = 0;
+    for (const Entry &e : std::as_const(rows))
+        if (!e.isDir)
+            largest = std::max(largest, e.size);
+    if (largest != m_largest) {
+        m_largest = largest;
+        emit largestFileChanged();
+    }
 
     const int before = m_rows.size();
     applyRows(rows);

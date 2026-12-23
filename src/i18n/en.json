@@ -263,6 +263,7 @@
   "They won't go to the trash, and this can't be undone.": "They won't go to the trash, and this can't be undone.",
   "This folder doesn't exist.": "This folder doesn't exist.",
   "This folder is empty.": "This folder is empty.",
+  "Today, %1": "Today, %1",
   "Toggle inspector": "Toggle inspector",
   "Toggle sidebar": "Toggle sidebar",
   "Toggle split view": "Toggle split view",
@@ -282,6 +283,7 @@
   "Up one folder": "Up one folder",
   "Videos": "Videos",
   "View": "View",
+  "Yesterday, %1": "Yesterday, %1",
   "You don't have permission to open this folder.": "You don't have permission to open this folder.",
   "untitled.txt": "untitled.txt"
 }
