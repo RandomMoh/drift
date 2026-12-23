@@ -75,6 +75,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.topMargin: 8
                 text: qsTr("%Ln selected", "", root.picked)
+                horizontalAlignment: Text.AlignLeft
                 font.pixelSize: 15
                 font.weight: Font.Medium
             }
@@ -82,6 +83,7 @@ Item {
                 visible: root.folder.selectedBytes > 0
                 Layout.fillWidth: true
                 text: backend.formatSize(root.folder.selectedBytes)
+                horizontalAlignment: Text.AlignLeft
                 font.pixelSize: 13
                 font.features: ({ "tnum": 1 })
                 color: theme.dim
@@ -156,6 +158,7 @@ Item {
                 Label {
                     Layout.fillWidth: true
                     text: root.info.name || ""
+                    horizontalAlignment: Text.AlignLeft
                     font.pixelSize: 15
                     font.weight: Font.Medium
                     wrapMode: Text.Wrap
@@ -165,6 +168,7 @@ Item {
                 Label {
                     Layout.fillWidth: true
                     text: root.info.type || ""
+                    horizontalAlignment: Text.AlignLeft
                     font.pixelSize: 13
                     color: theme.dim
                     elide: Text.ElideRight

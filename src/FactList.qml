@@ -21,6 +21,7 @@ ColumnLayout {
                 Layout.preferredWidth: root.labelWidth
                 Layout.alignment: Qt.AlignTop
                 text: fact.modelData.label
+                horizontalAlignment: Text.AlignLeft
                 font.pixelSize: 12
                 color: theme.dim
                 wrapMode: Text.Wrap
@@ -28,6 +29,7 @@ ColumnLayout {
             Label {
                 Layout.fillWidth: true
                 text: fact.modelData.value || ""
+                horizontalAlignment: Text.AlignLeft
                 font.family: fact.modelData.mono ? theme.monoFont : theme.uiFont
                 font.pixelSize: 12
                 font.features: ({ "tnum": 1 })

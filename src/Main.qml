@@ -407,6 +407,7 @@ ApplicationWindow {
                             Label {
                                 Layout.fillWidth: true
                                 text: qsTr("Deleted files stay here until you empty the trash")
+                                horizontalAlignment: Text.AlignLeft
                                 font.pixelSize: 13
                                 color: theme.dim
                                 elide: Text.ElideRight
@@ -564,6 +565,7 @@ ApplicationWindow {
                     font.features: ({ "tnum": 1 })
                     color: win.folder.selectedCount > 0 ? theme.foreground : theme.dim
                     elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignLeft
                     text: win.folder.selectedCount > 0
                           ? (win.folder.selectedBytes > 0
                              ? qsTr("%Ln selected", "", win.folder.selectedCount) + " · " + backend.formatSize(win.folder.selectedBytes)
@@ -587,6 +589,7 @@ ApplicationWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.min(implicitWidth, 200)
                         text: win.folder.branch
+                        horizontalAlignment: Text.AlignLeft
                         font.pixelSize: 12
                         color: theme.dim
                         elide: Text.ElideMiddle

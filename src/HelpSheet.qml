@@ -87,6 +87,7 @@ DriftDialog {
                     Label {
                         Layout.fillWidth: true
                         text: line.modelData.action
+                        horizontalAlignment: Text.AlignLeft
                         font.pixelSize: 13
                         elide: Text.ElideRight
                     }

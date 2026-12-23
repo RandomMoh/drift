@@ -49,6 +49,7 @@ DriftDialog {
             Layout.fillWidth: true
             opacity: field.wrong ? 1 : 0
             text: field.wrong ? dlg.problem : " "
+            horizontalAlignment: Text.AlignLeft
             elide: Text.ElideRight
             font.pixelSize: 12
             color: theme.colors.red

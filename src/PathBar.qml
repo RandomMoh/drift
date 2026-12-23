@@ -216,6 +216,7 @@ Item {
                     height: parent.height
                     verticalAlignment: Text.AlignVCenter
                     text: leaf.modelData
+                    horizontalAlignment: Text.AlignLeft
                     elide: Text.ElideMiddle
                     font.pixelSize: 13
                     font.weight: leaf.here ? Font.Medium : Font.Normal

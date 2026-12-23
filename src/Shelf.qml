@@ -98,6 +98,7 @@ Rectangle {
                     anchors.rightMargin: over.hovered ? 28 : 8
                     anchors.verticalCenter: parent.verticalCenter
                     text: chip.modelData.name
+                    horizontalAlignment: Text.AlignLeft
                     font.pixelSize: 12
                     elide: Text.ElideMiddle
                 }

@@ -245,6 +245,7 @@ ApplicationWindow {
                 font.pixelSize: 12
                 color: theme.dim
                 elide: Text.ElideRight
+                horizontalAlignment: Text.AlignLeft
                 text: win.folder.selectedCount > 0 ? qsTr("%Ln selected", "", win.folder.selectedCount)
                                                    : qsTr("%Ln items", "", win.folder.count)
             }

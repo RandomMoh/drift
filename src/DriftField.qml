@@ -69,6 +69,7 @@ Rectangle {
             anchors.fill: parent
             verticalAlignment: Text.AlignVCenter
             text: root.hint
+            horizontalAlignment: Text.AlignLeft
             color: theme.dim
             font: line.font
             elide: Text.ElideRight

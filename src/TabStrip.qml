@@ -64,6 +64,7 @@ Item {
                 anchors.rightMargin: 4
                 anchors.verticalCenter: mark.verticalCenter
                 text: tab.modelData.title
+                horizontalAlignment: Text.AlignLeft
                 elide: Text.ElideRight
                 font.pixelSize: 13
                 color: tab.front ? theme.foreground : theme.dim

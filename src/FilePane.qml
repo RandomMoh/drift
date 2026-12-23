@@ -46,6 +46,7 @@ Rectangle {
             anchors.right: closer.left
             anchors.verticalCenter: parent.verticalCenter
             text: root.panePath === "/" ? "/" : root.panePath.split("/").pop()
+            horizontalAlignment: Text.AlignLeft
             font.pixelSize: 13
             font.weight: Font.Medium
             color: root.front ? theme.foreground : theme.dim

@@ -101,6 +101,7 @@ OverlayPanel {
         }
         Label {
             text: line.entry.marked || line.entry.title || ""
+            horizontalAlignment: Text.AlignLeft
             textFormat: line.entry.marked ? Text.StyledText : Text.PlainText
             font.pixelSize: 13
             elide: Text.ElideRight
@@ -109,6 +110,7 @@ OverlayPanel {
         Label {
             Layout.fillWidth: true
             text: line.entry.subtitle || ""
+            horizontalAlignment: Text.AlignLeft
             font.pixelSize: 12
             color: theme.dim
             elide: Text.ElideMiddle

@@ -65,6 +65,7 @@ DriftDialog {
                     Label {
                         Layout.fillWidth: true
                         text: dlg.info.name || ""
+                        horizontalAlignment: Text.AlignLeft
                         font.pixelSize: 15
                         font.weight: Font.Medium
                         wrapMode: Text.WrapAnywhere
@@ -74,6 +75,7 @@ DriftDialog {
                     Label {
                         Layout.fillWidth: true
                         text: dlg.info.type || ""
+                        horizontalAlignment: Text.AlignLeft
                         color: theme.dim
                         elide: Text.ElideRight
                     }

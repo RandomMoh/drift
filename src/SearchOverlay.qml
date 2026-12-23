@@ -66,6 +66,7 @@ OverlayPanel {
             Label {
                 Layout.fillWidth: true
                 text: line.entry.name || ""
+                horizontalAlignment: Text.AlignLeft
                 font.pixelSize: 13
                 elide: Text.ElideMiddle
             }
@@ -73,6 +74,7 @@ OverlayPanel {
                 visible: !!line.entry.relativeDir
                 Layout.fillWidth: true
                 text: line.entry.relativeDir || ""
+                horizontalAlignment: Text.AlignLeft
                 font.pixelSize: 12
                 color: theme.dim
                 elide: Text.ElideLeft

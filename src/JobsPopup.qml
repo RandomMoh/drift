@@ -45,6 +45,7 @@ Popup {
                         Label {
                             Layout.fillWidth: true
                             text: job.modelData.label
+                            horizontalAlignment: Text.AlignLeft
                             font.pixelSize: 13
                             font.weight: Font.Medium
                             elide: Text.ElideMiddle
@@ -53,6 +54,7 @@ Popup {
                             Layout.fillWidth: true
                             visible: !!job.modelData.currentFile
                             text: job.modelData.currentFile || ""
+                            horizontalAlignment: Text.AlignLeft
                             font.pixelSize: 12
                             color: theme.dim
                             elide: Text.ElideMiddle
@@ -78,6 +80,7 @@ Popup {
                     Label {
                         Layout.fillWidth: true
                         text: job.modelData.totalText ? qsTr("%1 of %2").arg(job.modelData.doneText).arg(job.modelData.totalText) : (job.modelData.doneText || "")
+                        horizontalAlignment: Text.AlignLeft
                         font.pixelSize: 12
                         font.features: ({ "tnum": 1 })
                         color: theme.dim

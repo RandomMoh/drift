@@ -42,6 +42,7 @@ MenuItem {
         Label {
             Layout.fillWidth: true
             text: mi.text
+            horizontalAlignment: Text.AlignLeft
             font.pixelSize: 13
             color: mi.ink
             elide: Text.ElideRight

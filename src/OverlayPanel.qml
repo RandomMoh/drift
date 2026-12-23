@@ -101,6 +101,7 @@ Popup {
                 anchors.fill: parent
                 verticalAlignment: Text.AlignVCenter
                 text: pop.hint
+                horizontalAlignment: Text.AlignLeft
                 color: theme.dim
                 font: parent.font
                 elide: Text.ElideRight
@@ -205,6 +206,7 @@ Popup {
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 text: pop.foot
+                horizontalAlignment: Text.AlignLeft
                 font.pixelSize: 12
                 font.features: ({ "tnum": 1 })
                 color: theme.dim

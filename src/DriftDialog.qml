@@ -56,6 +56,7 @@ Dialog {
             Label {
                 width: parent.width
                 text: dlg.title
+                horizontalAlignment: Text.AlignLeft
                 font.pixelSize: 15
                 font.weight: Font.Medium
                 elide: Text.ElideMiddle
@@ -64,6 +65,7 @@ Dialog {
                 visible: dlg.subtitle !== ""
                 width: parent.width
                 text: dlg.subtitle
+                horizontalAlignment: Text.AlignLeft
                 font.pixelSize: 13
                 color: theme.dim
                 wrapMode: Text.Wrap

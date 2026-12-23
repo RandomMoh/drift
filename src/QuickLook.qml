@@ -96,6 +96,7 @@ Popup {
                 Label {
                     width: parent.width
                     text: root.info.name || ""
+                    horizontalAlignment: Text.AlignLeft
                     font.pixelSize: 14
                     font.weight: Font.Medium
                     elide: Text.ElideMiddle
@@ -103,6 +104,7 @@ Popup {
                 Label {
                     width: parent.width
                     text: root.info.facts || ""
+                    horizontalAlignment: Text.AlignLeft
                     font.pixelSize: 12
                     font.features: ({ "tnum": 1 })
                     color: theme.dim

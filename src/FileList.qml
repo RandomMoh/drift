@@ -298,6 +298,7 @@ FocusScope {
                         anchors.fill: parent
                         verticalAlignment: Text.AlignVCenter
                         text: row.name
+                        horizontalAlignment: Text.AlignLeft
                         elide: Text.ElideMiddle
                         font.pixelSize: 13
                                             }
@@ -321,6 +322,7 @@ FocusScope {
                     visible: root.showModified
                     Layout.preferredWidth: root.modifiedWidth
                     text: row.modifiedText
+                    horizontalAlignment: Text.AlignLeft
                     elide: Text.ElideRight
                     font.pixelSize: 12
                     font.features: ({ "tnum": 1 })
@@ -355,6 +357,7 @@ FocusScope {
                     Layout.preferredWidth: root.typeWidth
                     Layout.leftMargin: 8
                     text: row.typeText
+                    horizontalAlignment: Text.AlignLeft
                     elide: Text.ElideRight
                     font.pixelSize: 12
                     color: theme.dim

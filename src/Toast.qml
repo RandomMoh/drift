@@ -56,6 +56,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, root.room - 60 - (undo.visible ? undo.width + 12 : 0))
             text: root.shown
+            horizontalAlignment: Text.AlignLeft
             wrapMode: Text.Wrap
             font.pixelSize: 13
         }

@@ -124,6 +124,7 @@ DriftDialog {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         text: pair.modelData.before
+                        horizontalAlignment: Text.AlignLeft
                         font.pixelSize: 13
                         color: theme.dim
                         elide: Text.ElideMiddle
@@ -138,6 +139,7 @@ DriftDialog {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         text: pair.modelData.after
+                        horizontalAlignment: Text.AlignLeft
                         font.pixelSize: 13
                         color: pair.modelData.conflict ? theme.colors.red
                              : (pair.modelData.changed ? theme.foreground : theme.dim)

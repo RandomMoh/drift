@@ -106,6 +106,7 @@ DriftDialog {
                         Label {
                             Layout.fillWidth: true
                             text: app.modelData.name
+                            horizontalAlignment: Text.AlignLeft
                             elide: Text.ElideRight
                             font.pixelSize: 13
                         }
@@ -113,6 +114,7 @@ DriftDialog {
                             visible: !!app.modelData.comment
                             Layout.fillWidth: true
                             text: app.modelData.comment || ""
+                            horizontalAlignment: Text.AlignLeft
                             elide: Text.ElideRight
                             font.pixelSize: 12
                             color: theme.dim
