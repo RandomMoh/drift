@@ -1821,7 +1821,9 @@ QVariantMap Backend::properties(const QString &path) const {
     }
     if (info.isSymLink())
         map["linkTarget"] = info.symLinkTarget();
-    map["modified"] = QLocale().toString(info.lastModified(), QLocale::LongFormat);
+    // The long form of a time spells out its zone, which nobody asked for.
+    const QDateTime modified = info.lastModified();
+    map["modified"] = QLocale().toString(modified.date(), QLocale::LongFormat) + ", " + QLocale().toString(modified.time(), QLocale::ShortFormat);
     map["owner"] = info.owner();
 
     const QFileDevice::Permissions p = info.permissions();
