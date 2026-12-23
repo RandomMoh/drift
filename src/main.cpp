@@ -35,13 +35,11 @@ int main(int argc, char *argv[]) {
     const bool chooserMode = args.contains(QStringLiteral("--chooser")) || args.contains(QStringLiteral("chooser"));
     const bool fmServiceMode = args.contains(QStringLiteral("--file-manager-service"));
     const bool forceNewWindow = args.contains(QStringLiteral("--new-window"));
-    QString startArg;
-    for (const QString &a : args) {
-        if (!a.startsWith(QLatin1Char('-')) && a != QLatin1String("chooser")) {
-            startArg = a;
-            break;
-        }
-    }
+    // Launchers pass file:// addresses, terminals pass paths, and either can be several.
+    QStringList places;
+    for (const QString &a : args)
+        if (!a.startsWith(QLatin1Char('-')) && a != QLatin1String("chooser"))
+            places << Backend::pathFromArgument(a, QDir::currentPath());
 
     if (chooserMode) {
         app.setQuitOnLastWindowClosed(false);
@@ -62,8 +60,10 @@ int main(int argc, char *argv[]) {
         QLocalSocket client;
         client.connectToServer(serverName);
         if (client.waitForConnected(150)) {
-            const QString resolved = startArg.isEmpty() ? QString() : QFileInfo(startArg).absoluteFilePath();
-            client.write(resolved.toUtf8() + '\n');
+            // One path a line, percent-encoded so a name may hold a newline.
+            for (const QString &place : std::as_const(places))
+                client.write(place.toUtf8().toPercentEncoding("/") + '\n');
+            client.write("\n");
             client.flush();
             client.waitForBytesWritten(300);
             return 0;
@@ -74,7 +74,15 @@ int main(int argc, char *argv[]) {
     app.installTranslator(&translator);
 
     Theme theme;
-    Backend backend({}, startArg);
+    const QString first = places.value(0);
+    Backend backend({}, QFileInfo(first).isFile() ? QString() : first);
+    if (forceNewWindow)
+        backend.leaveSessionAlone();
+    if (QFileInfo(first).isFile())
+        backend.revealPath(first);
+    for (const QString &place : places.mid(1))
+        if (QFileInfo(place).isDir())
+            backend.newTab(place);
 
     QQmlApplicationEngine engine;
     engine.addImageProvider("thumb", new ThumbnailProvider);
@@ -128,17 +136,23 @@ int main(int argc, char *argv[]) {
         if (ipcServer.listen(serverName)) {
             QObject::connect(&ipcServer, &QLocalServer::newConnection, &app, [&ipcServer, &backend, raiseWindow] {
                 while (auto *sock = ipcServer.nextPendingConnection()) {
-                    QObject::connect(sock, &QLocalSocket::readyRead, sock, [sock, &backend, raiseWindow] {
-                        const QString target = QString::fromUtf8(sock->readLine()).trimmed();
-                        if (!target.isEmpty()) {
+                    auto receive = [sock, &backend, raiseWindow] {
+                        while (sock->canReadLine()) {
+                            const QByteArray line = sock->readLine().chopped(1);
+                            if (line.isEmpty()) {
+                                raiseWindow();
+                                sock->disconnectFromServer();
+                                return;
+                            }
+                            const QString target = QString::fromUtf8(QByteArray::fromPercentEncoding(line));
                             if (QFileInfo(target).isDir())
                                 backend.newTab(target);
                             else if (QFileInfo::exists(target))
                                 backend.revealPath(target);
                         }
-                        raiseWindow();
-                        sock->disconnectFromServer();
-                    });
+                    };
+                    QObject::connect(sock, &QLocalSocket::readyRead, sock, receive);
+                    receive();
                     QObject::connect(sock, &QLocalSocket::disconnected, sock, &QObject::deleteLater);
                 }
             });
