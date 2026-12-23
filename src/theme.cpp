@@ -11,6 +11,8 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <algorithm>
+#include <climits>
 #include <cmath>
 
 namespace {
@@ -202,10 +204,40 @@ QColor Theme::accentInk() const {
     return ink;
 }
 
+// The theme's own colors, except where it gives two kinds nearly the same one:
+// then the later of them takes whichever mark color is furthest from the rest.
 QVariantMap Theme::kinds() const {
-    return {{"folder", accent()},       {"code", color("blue")},    {"text", color("cyan")},
-            {"image", color("magenta")}, {"audio", color("green")},  {"video", color("orange")},
-            {"archive", color("yellow")}, {"exec", color("green")},  {"file", mix(background(), foreground(), .5)}};
+    static const std::pair<const char *, const char *> wanted[] = {
+        {"code", "blue"}, {"image", "magenta"}, {"video", "orange"}, {"audio", "green"},
+        {"archive", "yellow"}, {"text", "cyan"}, {"exec", "red"}};
+    const QColor plain = mix(background(), foreground(), .5);
+    QList<QColor> taken{plain};
+    const auto nearest = [&taken](const QColor &c) {
+        int least = INT_MAX;
+        for (const QColor &t : std::as_const(taken))
+            least = std::min(least, std::abs(c.red() - t.red()) + std::abs(c.green() - t.green()) + std::abs(c.blue() - t.blue()));
+        return least;
+    };
+    // As strong as the theme's own colors, or a quiet theme gets one that shouts.
+    int strength = 0;
+    for (const auto &[kind, name] : wanted)
+        strength += color(name).hslSaturation() / int(std::size(wanted));
+    QVariantMap spare = marks();
+    for (QVariant &other : spare) {
+        const QColor c = other.value<QColor>();
+        other = QColor::fromHsl(c.hslHue(), std::clamp(strength, 50, 130), c.lightness());
+    }
+    QVariantMap out{{"folder", accent()}, {"file", plain}};
+    for (const auto &[kind, name] : wanted) {
+        QColor pick = color(name);
+        if (nearest(pick) < 60)
+            for (const QVariant &other : spare)
+                if (nearest(other.value<QColor>()) > nearest(pick))
+                    pick = other.value<QColor>();
+        taken << pick;
+        out.insert(kind, pick);
+    }
+    return out;
 }
 
 QStringList Theme::markNames() {
