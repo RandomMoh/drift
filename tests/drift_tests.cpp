@@ -876,6 +876,26 @@ private slots:
         QCOMPARE(restored.path(), dir.path() + "/t2");
     }
 
+    void otherWindowsLeaveTheSessionAlone() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"one/", "two/"});
+        const QString settings = dir.filePath("settings.ini");
+        {
+            Backend window(settings, dir.path() + "/one", false);
+            window.newTab(dir.path() + "/two");
+        }
+        {
+            Backend dialog(settings, dir.path(), false);
+            dialog.leaveSessionAlone();
+            dialog.goTo(dir.path() + "/one");
+        }
+        QCOMPARE(Backend(settings, {}, false).tabCount(), 2);
+
+        QCOMPARE(Backend::pathFromArgument("file:///tmp/a%20b", "/home"), QString("/tmp/a b"));
+        QCOMPARE(Backend::pathFromArgument("../x", "/home/me"), QString("/home/x"));
+        QCOMPARE(Backend::pathFromArgument("/etc/", "/home"), QString("/etc"));
+    }
+
     void drivesKeepOnlyUsableVolumes() {
         auto volume = [](const QString &usage, const QString &label, bool ignore = false, qulonglong size = 500000000000ULL) {
             InterfaceMap interfaces;
