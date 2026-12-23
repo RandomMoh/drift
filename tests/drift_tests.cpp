@@ -13,6 +13,7 @@
 #include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <memory>
 #include <csignal>
 #include <filesystem>
 #include <sys/resource.h>
@@ -187,6 +188,67 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
     }
     return found;
 }
+
+// The real window over a made-up folder, with a temp language, theme and
+// settings, so a case never depends on the desktop's or on another case.
+struct Rig {
+    QTemporaryDir dir, stateDir;
+    Translator translator{stateDir.path() + "/language"};
+    Theme theme{stateDir.path()};
+    std::unique_ptr<Backend> backend;
+    QStringList warnings;
+    std::unique_ptr<QQmlApplicationEngine> engine;
+    QQuickWindow *window = nullptr;
+    FolderModel *model = nullptr;
+
+    ~Rig() {
+        engine.reset();
+        QCoreApplication::removeTranslator(&translator);
+    }
+
+    // Whether the window is up with the folder's rows in it.
+    bool open(const QStringList &entries) {
+        populate(dir.path(), entries);
+        QCoreApplication::installTranslator(&translator);
+        backend = std::make_unique<Backend>(stateDir.filePath("settings.ini"), dir.path(), false);
+        model = backend->model();
+        engine = std::make_unique<QQmlApplicationEngine>();
+        engine->addImageProvider("thumb", new ThumbnailProvider);
+        QObject::connect(engine.get(), &QQmlEngine::warnings, engine.get(), [this](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine->rootContext()->setContextProperty("translator", &translator);
+        engine->rootContext()->setContextProperty("theme", &theme);
+        engine->rootContext()->setContextProperty("backend", backend.get());
+        engine->load(QUrl("qrc:/Main.qml"));
+        if (engine->rootObjects().isEmpty())
+            return false;
+        window = qobject_cast<QQuickWindow *>(engine->rootObjects().first());
+        if (!window || !QTest::qWaitForWindowExposed(window))
+            return false;
+        window->requestActivate();
+        return QTest::qWaitForWindowActive(window)
+               && QTest::qWaitFor([this, &entries] { return model->count() == entries.size(); });
+    }
+
+    QString at(const QString &name) const { return dir.path() + "/" + name; }
+    QQuickItem *find(const QString &name) const { return item(window->contentItem(), name); }
+    QObject *popup(const QString &name) const { return window->findChild<QObject *>(name); }
+    void key(Qt::Key k, Qt::KeyboardModifiers m = {}) { QTest::keyClick(window, k, m); }
+    void click(QQuickItem *on, const QPointF &where, Qt::MouseButton button = Qt::LeftButton) {
+        QTest::mouseClick(window, button, {}, on->mapToScene(where).toPoint());
+    }
+    // Saves what the window shows when the variable names a file.
+    void shot(const char *variable) {
+        if (!qEnvironmentVariableIsSet(variable))
+            return;
+        QTest::qWait(300);
+        window->grabWindow().save(qEnvironmentVariable(variable));
+    }
+};
+
+const QStringList kFiveEntries{"docs/", "empty/", "alpha.txt", "beta.txt", "gamma.txt"};
 
 } // namespace
 
@@ -942,6 +1004,30 @@ private slots:
         QVERIFY(theme.dim().lightnessF() < theme.foreground().lightnessF());
     }
 
+    void themeKeepsTextReadable() {
+        // A pale accent on paper and a dark one on black both still read as text.
+        for (const QByteArray &palette : {QByteArray("mode = \"light\"\naccent = \"#ffe680\"\nbackground = \"#fafafa\"\nforeground = \"#202020\"\n"),
+                                          QByteArray("mode = \"dark\"\naccent = \"#30304a\"\nbackground = \"#0c0b0c\"\nforeground = \"#fafcfb\"\n")}) {
+            QTemporaryDir dir;
+            QVERIFY(QDir(dir.path()).mkpath("theme"));
+            QVERIFY(write(dir.path() + "/theme/colors.toml", palette));
+            Theme theme(dir.path());
+            QVERIFY(Theme::contrast(theme.accentInk(), theme.elevated()) >= 4.5);
+            QVERIFY(Theme::contrast(theme.dim(), theme.background()) >= 4.5);
+            QVERIFY(Theme::contrast(theme.paperInk(), theme.paper()) >= 3);
+            // Every mark is its own color, and stands out from what is behind it.
+            QStringList seen;
+            const QVariantMap marks = theme.marks();
+            for (const QString &name : Theme::markNames()) {
+                const QColor mark = marks.value(name).value<QColor>();
+                QVERIFY(Theme::contrast(mark, theme.background()) >= 1.8);
+                QVERIFY(!seen.contains(mark.name()));
+                seen << mark.name();
+            }
+            QVERIFY(theme.panelRadius() > theme.controlRadius() && theme.controlRadius() > theme.smallRadius());
+        }
+    }
+
     void themeFallsBack() {
         QTemporaryDir dir;
         Theme theme(dir.path());
@@ -1129,207 +1215,178 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
-    void windowBrowsesWithTheKeyboardAndMouse() {
-        // A temp language, theme and folder, so the test never depends on the desktop's.
-        QTemporaryDir dir, stateDir;
-        populate(dir.path(), {"docs/", "empty/", "alpha.txt", "beta.txt", "gamma.txt"});
-        Translator translator(stateDir.path() + "/language");
-        QCoreApplication::installTranslator(&translator);
-        Theme theme(stateDir.path());
-        Backend backend(stateDir.filePath("settings.ini"), dir.path(), false);
-
-        QQmlApplicationEngine engine;
-        engine.addImageProvider("thumb", new ThumbnailProvider);
-        QStringList warnings;
-        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
-            for (const auto &error : errors)
-                warnings << error.toString();
-        });
-        engine.rootContext()->setContextProperty("translator", &translator);
-        engine.rootContext()->setContextProperty("theme", &theme);
-        engine.rootContext()->setContextProperty("backend", &backend);
-        engine.load(QUrl("qrc:/Main.qml"));
-        QVERIFY(!engine.rootObjects().isEmpty());
-        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-        QVERIFY(window);
-        QVERIFY(QTest::qWaitForWindowExposed(window));
-        window->requestActivate();
-        QVERIFY(QTest::qWaitForWindowActive(window));
-
-        FolderModel *model = backend.model();
-        QTRY_COMPARE(model->count(), 5);
-        QQuickItem *list = nullptr;
-        QTRY_VERIFY((list = item(window->contentItem(), "fileList")));
-        auto *status = item(window->contentItem(), "status");
+    void windowWalksRowsWithTheKeyboard() {
+        Rig rig;
+        QVERIFY(rig.open(kFiveEntries));
+        auto *status = rig.find("status");
         QVERIFY(status);
         QCOMPARE(status->property("text").toString(), QString("5 items"));
 
         // Arrow keys walk the rows, folders first.
-        QTest::keyClick(window, Qt::Key_Down);
-        QTRY_COMPARE(model->selectedPaths(), QStringList({dir.path() + "/docs"}));
-        QTest::keyClick(window, Qt::Key_Down);
-        QTest::keyClick(window, Qt::Key_Down);
-        QCOMPARE(model->selectedPaths(), QStringList({dir.path() + "/alpha.txt"}));
+        rig.key(Qt::Key_Down);
+        QTRY_COMPARE(rig.model->selectedPaths(), QStringList({rig.at("docs")}));
+        rig.key(Qt::Key_Down);
+        rig.key(Qt::Key_Down);
+        QCOMPARE(rig.model->selectedPaths(), QStringList({rig.at("alpha.txt")}));
         QCOMPARE(status->property("text").toString(), QString("1 selected · 9 bytes"));
 
-        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
-        QCOMPARE(model->selectedCount(), 5);
-        QTest::keyClick(window, Qt::Key_Escape);
-        QCOMPARE(model->selectedCount(), 0);
+        rig.key(Qt::Key_A, Qt::ControlModifier);
+        QCOMPARE(rig.model->selectedCount(), 5);
+        rig.key(Qt::Key_Escape);
+        QCOMPARE(rig.model->selectedCount(), 0);
 
+        // Return opens a folder, and Alt+Up comes back out of it.
+        rig.key(Qt::Key_Down);
+        rig.key(Qt::Key_Return);
+        QTRY_COMPARE(rig.backend->path(), rig.at("docs"));
+        QTRY_VERIFY(rig.find("message")->property("visible").toBool());
+        rig.key(Qt::Key_Up, Qt::AltModifier);
+        QTRY_COMPARE(rig.backend->path(), rig.dir.path());
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
+
+    void windowSelectsWithTheMouse() {
+        Rig rig;
+        QVERIFY(rig.open(kFiveEntries));
+        auto *list = rig.find("fileList");
+        QVERIFY(list);
         // A click selects a row; a click in the empty space lets go. The rows
         // arrive with a short animation, so let it finish first.
-        QTest::qWait(700);
-        QTest::mouseClick(window, Qt::LeftButton, {}, list->mapToScene(QPointF(200, 38 * 2 + 19)).toPoint());
-        QTRY_COMPARE(model->selectedPaths(), QStringList({dir.path() + "/alpha.txt"}));
-        QTest::mouseClick(window, Qt::LeftButton, {}, list->mapToScene(QPointF(200, list->height() - 12)).toPoint());
-        QTRY_COMPARE(model->selectedCount(), 0);
+        QTest::qWait(500);
+        rig.click(list, QPointF(200, 38 * 2 + 19));
+        QTRY_COMPARE(rig.model->selectedPaths(), QStringList({rig.at("alpha.txt")}));
+        rig.click(list, QPointF(200, list->height() - 12));
+        QTRY_COMPARE(rig.model->selectedCount(), 0);
 
         // Dragging a box over the empty space selects the rows it touches.
         const QPoint from = list->mapToScene(QPointF(300, list->height() - 30)).toPoint();
-        QTest::mousePress(window, Qt::LeftButton, {}, from);
+        QTest::mousePress(rig.window, Qt::LeftButton, {}, from);
         for (int step = 1; step <= 12; ++step)
-            QTest::mouseMove(window, from + QPoint(step * 20, -step * (from.y() - list->mapToScene(QPointF(300, 60)).toPoint().y()) / 12));
-        QTRY_COMPARE(model->selectedCount(), 4);
-        QTest::qWait(400);
-        if (qEnvironmentVariableIsSet("DRIFT_TEST_SHOT"))
-            window->grabWindow().save(qEnvironmentVariable("DRIFT_TEST_SHOT"));
-        QTest::mouseRelease(window, Qt::LeftButton, {}, list->mapToScene(QPointF(540, 60)).toPoint());
-        QCOMPARE(model->selectedCount(), 4);
-        QVERIFY(!model->selectedPaths().contains(dir.path() + "/docs"));
-        QTest::keyClick(window, Qt::Key_Escape);
-        QCOMPARE(model->selectedCount(), 0);
+            QTest::mouseMove(rig.window, from + QPoint(step * 20, -step * (from.y() - list->mapToScene(QPointF(300, 60)).toPoint().y()) / 12));
+        QTRY_COMPARE(rig.model->selectedCount(), 4);
+        rig.shot("DRIFT_TEST_SHOT");
+        QTest::mouseRelease(rig.window, Qt::LeftButton, {}, list->mapToScene(QPointF(540, 60)).toPoint());
+        QCOMPARE(rig.model->selectedCount(), 4);
+        QVERIFY(!rig.model->selectedPaths().contains(rig.at("docs")));
+        rig.key(Qt::Key_Escape);
+        QCOMPARE(rig.model->selectedCount(), 0);
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
 
-        // Return opens a folder, and Alt+Up comes back out of it.
-        QTest::keyClick(window, Qt::Key_Down);
-        QTest::keyClick(window, Qt::Key_Return);
-        QTRY_COMPARE(backend.path(), dir.path() + "/docs");
-        QTRY_VERIFY(item(window->contentItem(), "message")->property("visible").toBool());
-        QTest::keyClick(window, Qt::Key_Up, Qt::AltModifier);
-        QTRY_COMPARE(backend.path(), dir.path());
-
+    void windowRenamesInPlace() {
         // F2 starts inline rename, with the extension left out of the selection.
-        QTRY_COMPARE(model->count(), 5);
-        model->select(model->indexOfPath(dir.path() + "/beta.txt"), 0);
-        QTest::keyClick(window, Qt::Key_F2);
-        QQuickItem *inlineField = nullptr;
-        QTRY_VERIFY((inlineField = item(window->contentItem(), "inlineRenameField")));
+        Rig rig;
+        QVERIFY(rig.open(kFiveEntries));
+        rig.model->select(rig.model->indexOfPath(rig.at("beta.txt")), 0);
+        rig.key(Qt::Key_F2);
+        QTRY_VERIFY(rig.find("inlineRenameField"));
+        QTRY_VERIFY(rig.find("inlineRenameField")->hasActiveFocus());
         for (const char letter : QByteArray("omega"))
-            QTest::keyClick(window, letter);
-        QTest::keyClick(window, Qt::Key_Return);
-        QTRY_VERIFY(QFileInfo::exists(dir.path() + "/omega.txt"));
-        QVERIFY(!QFileInfo::exists(dir.path() + "/beta.txt"));
-        QTRY_VERIFY(!item(window->contentItem(), "inlineRenameField"));
+            QTest::keyClick(rig.window, letter);
+        rig.key(Qt::Key_Return);
+        QTRY_VERIFY(QFileInfo::exists(rig.at("omega.txt")));
+        QVERIFY(!QFileInfo::exists(rig.at("beta.txt")));
+        QTRY_VERIFY(!rig.find("inlineRenameField"));
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
 
-        // The view can change, and so can the shortcuts overlay.
-        QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
-        QCOMPARE(backend.viewMode(), 1);
-        QTRY_VERIFY(item(window->contentItem(), "fileGrid"));
-        QTest::keyClick(window, Qt::Key_1, Qt::ControlModifier);
-        QTRY_VERIFY(item(window->contentItem(), "fileList"));
-
-        // Right-clicking a folder shows folder actions and stays clamped on short windows.
-        QTRY_VERIFY((list = item(window->contentItem(), "fileList")));
-        auto *fileMenu = window->findChild<QObject *>("fileMenu");
+    void windowMenusFollowTheClick() {
+        Rig rig;
+        QVERIFY(rig.open(kFiveEntries));
+        auto *list = rig.find("fileList");
+        QVERIFY(list);
+        // Right-clicking a folder shows folder actions.
+        auto *fileMenu = rig.popup("fileMenu");
         QVERIFY(fileMenu);
-        QTest::mouseClick(window, Qt::RightButton, {}, list->mapToScene(QPointF(180, 18)).toPoint());
+        QTest::qWait(300);
+        rig.click(list, QPointF(180, 18), Qt::RightButton);
         QTRY_VERIFY(fileMenu->property("opened").toBool());
         QVERIFY(fileMenu->property("singleFolder").toBool());
-        QCOMPARE(fileMenu->property("firstPath").toString(), dir.path() + "/docs");
-        if (qEnvironmentVariableIsSet("DRIFT_MENU_SHOT")) {
-            QTest::mouseMove(window, list->mapToScene(QPointF(240, 100)).toPoint());
-            QTest::qWait(150);
-            window->grabWindow().save(qEnvironmentVariable("DRIFT_MENU_SHOT"));
-        }
-        QTest::keyClick(window, Qt::Key_Escape);
+        QCOMPARE(fileMenu->property("firstPath").toString(), rig.at("docs"));
+        rig.shot("DRIFT_MENU_SHOT");
+        rig.key(Qt::Key_Escape);
         QTRY_VERIFY(!fileMenu->property("visible").toBool());
 
-        // Right-clicking empty space deselects and opens folderMenu (with "Open terminal here").
-        auto *folderMenu = window->findChild<QObject *>("folderMenu");
+        // Right-clicking empty space lets go of the selection and opens the folder's menu.
+        auto *folderMenu = rig.popup("folderMenu");
         QVERIFY(folderMenu);
-        QVERIFY(model->selectedCount() > 0);
-        QTest::mouseClick(window, Qt::RightButton, {}, list->mapToScene(QPointF(260, list->height() - 24)).toPoint());
+        QVERIFY(rig.model->selectedCount() > 0);
+        rig.click(list, QPointF(260, list->height() - 24), Qt::RightButton);
         QTRY_VERIFY(folderMenu->property("opened").toBool());
-        QCOMPARE(model->selectedCount(), 0);
-        if (qEnvironmentVariableIsSet("DRIFT_FOLDER_MENU_SHOT")) {
-            QTest::qWait(150);
-            window->grabWindow().save(qEnvironmentVariable("DRIFT_FOLDER_MENU_SHOT"));
-        }
-        QTest::keyClick(window, Qt::Key_Escape);
+        QCOMPARE(rig.model->selectedCount(), 0);
+        rig.shot("DRIFT_FOLDER_MENU_SHOT");
+        rig.key(Qt::Key_Escape);
         QTRY_VERIFY(!folderMenu->property("visible").toBool());
 
-        // Same empty-space left-click deselect and right-click folderMenu in Grid view.
-        QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
-        QQuickItem *grid = nullptr;
-        QTRY_VERIFY((grid = item(window->contentItem(), "fileGrid")));
-        model->select(0, 0);
-        QCOMPARE(model->selectedCount(), 1);
-        QTest::mouseClick(window, Qt::LeftButton, {}, grid->mapToScene(QPointF(260, grid->height() - 24)).toPoint());
-        QTRY_COMPARE(model->selectedCount(), 0);
-        model->select(0, 0);
-        QTest::mouseClick(window, Qt::RightButton, {}, grid->mapToScene(QPointF(260, grid->height() - 24)).toPoint());
-        QTRY_VERIFY(folderMenu->property("opened").toBool());
-        QCOMPARE(model->selectedCount(), 0);
-        QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!folderMenu->property("visible").toBool());
-        QTest::keyClick(window, Qt::Key_1, Qt::ControlModifier);
-        QTRY_VERIFY((list = item(window->contentItem(), "fileList")));
-
-        // On a short tiled window, the right-click menu clamps inside the viewport.
-        window->resize(520, 340);
+        // On a short tiled window the menu stays inside it.
+        rig.window->resize(520, 340);
         QTest::qWait(120);
-        QTest::mouseClick(window, Qt::RightButton, {}, list->mapToScene(QPointF(160, 18)).toPoint());
+        rig.click(list, QPointF(160, 18), Qt::RightButton);
         QTRY_VERIFY(fileMenu->property("opened").toBool());
-        QVERIFY(fileMenu->property("height").toReal() <= window->height() - 16 + 1);
-        QVERIFY(fileMenu->property("y").toReal() + fileMenu->property("height").toReal() <= window->height());
-        if (qEnvironmentVariableIsSet("DRIFT_MENU_SHORT_SHOT")) {
-            QTest::qWait(150);
-            window->grabWindow().save(qEnvironmentVariable("DRIFT_MENU_SHORT_SHOT"));
+        QVERIFY(fileMenu->property("height").toReal() <= rig.window->height() - 16 + 1);
+        QVERIFY(fileMenu->property("y").toReal() + fileMenu->property("height").toReal() <= rig.window->height());
+        rig.shot("DRIFT_MENU_SHORT_SHOT");
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
+
+    void windowGridTakesClicksToo() {
+        Rig rig;
+        QVERIFY(rig.open(kFiveEntries));
+        rig.key(Qt::Key_2, Qt::ControlModifier);
+        QCOMPARE(rig.backend->viewMode(), 1);
+        QTRY_VERIFY(rig.find("fileGrid"));
+        auto *grid = rig.find("fileGrid");
+        auto *folderMenu = rig.popup("folderMenu");
+        rig.model->select(0, 0);
+        QCOMPARE(rig.model->selectedCount(), 1);
+        rig.click(grid, QPointF(260, grid->height() - 24));
+        QTRY_COMPARE(rig.model->selectedCount(), 0);
+        rig.model->select(0, 0);
+        rig.click(grid, QPointF(260, grid->height() - 24), Qt::RightButton);
+        QTRY_VERIFY(folderMenu->property("opened").toBool());
+        QCOMPARE(rig.model->selectedCount(), 0);
+        rig.key(Qt::Key_Escape);
+        QTRY_VERIFY(!folderMenu->property("visible").toBool());
+        rig.key(Qt::Key_1, Qt::ControlModifier);
+        QTRY_VERIFY(rig.find("fileList"));
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
+    }
+
+    void windowOpensItsPanels() {
+        // Tabs, split view, command palette, recursive search, inspector, help, and narrow windows.
+        Rig rig;
+        QVERIFY(rig.open(kFiveEntries));
+        rig.key(Qt::Key_T, Qt::ControlModifier);
+        QCOMPARE(rig.backend->tabCount(), 2);
+        rig.key(Qt::Key_W, Qt::ControlModifier);
+        QCOMPARE(rig.backend->tabCount(), 1);
+        rig.key(Qt::Key_F3);
+        QVERIFY(rig.backend->splitView());
+        rig.key(Qt::Key_F3);
+        QVERIFY(!rig.backend->splitView());
+        const struct { const char *name; Qt::Key key; Qt::KeyboardModifiers modifiers; } panels[] = {
+            {"commandPalette", Qt::Key_K, Qt::ControlModifier},
+            {"searchOverlay", Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier},
+            {"help", Qt::Key_F1, {}}};
+        for (const auto &panel : panels) {
+            auto *popup = rig.popup(panel.name);
+            QVERIFY(popup);
+            rig.key(panel.key, panel.modifiers);
+            QTRY_VERIFY(popup->property("opened").toBool());
+            // A popup animates out: `opened` drops at once, `visible` after.
+            rig.key(Qt::Key_Escape);
+            QTRY_VERIFY(!popup->property("visible").toBool());
         }
-        QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!fileMenu->property("visible").toBool());
-        window->resize(1120, 720);
-        QTest::qWait(100);
-
-        // Tabs, split view, command palette, recursive search, inspector, and narrow resize.
-        QTest::keyClick(window, Qt::Key_T, Qt::ControlModifier);
-        QCOMPARE(backend.tabCount(), 2);
-        QTest::keyClick(window, Qt::Key_W, Qt::ControlModifier);
-        QCOMPARE(backend.tabCount(), 1);
-        QTest::keyClick(window, Qt::Key_F3);
-        QVERIFY(backend.splitView());
-        QTest::keyClick(window, Qt::Key_F3);
-        QVERIFY(!backend.splitView());
-        auto *palette = window->findChild<QObject *>("commandPalette");
-        QVERIFY(palette);
-        QTest::keyClick(window, Qt::Key_K, Qt::ControlModifier);
-        QTRY_VERIFY(palette->property("opened").toBool());
-        QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!palette->property("visible").toBool());
-        auto *search = window->findChild<QObject *>("searchOverlay");
-        QVERIFY(search);
-        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
-        QTRY_VERIFY(search->property("opened").toBool());
-        QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!search->property("visible").toBool());
-        QTest::keyClick(window, Qt::Key_I, Qt::ControlModifier);
-        QVERIFY(backend.previewVisible());
-        window->resize(480, 380);
+        rig.key(Qt::Key_I, Qt::ControlModifier);
+        QVERIFY(rig.backend->previewVisible());
+        rig.window->resize(480, 380);
         QTest::qWait(150);
-        QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
+        rig.key(Qt::Key_B, Qt::ControlModifier);
         QTest::qWait(100);
-        QTest::keyClick(window, Qt::Key_Escape);
-        window->resize(1120, 720);
-
-        auto *help = window->findChild<QObject *>("help");
-        QTest::keyClick(window, Qt::Key_F1);
-        QTRY_VERIFY(help->property("opened").toBool());
-        // A Material popup animates out: `opened` drops at once, `visible` after.
-        QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!help->property("visible").toBool());
-
-        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
-        QCoreApplication::removeTranslator(&translator);
+        rig.key(Qt::Key_Escape);
+        rig.window->resize(1120, 720);
+        QTest::qWait(100);
+        QVERIFY2(rig.warnings.isEmpty(), qPrintable(rig.warnings.join('\n')));
     }
 };
 
