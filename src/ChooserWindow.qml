@@ -12,26 +12,26 @@ ApplicationWindow {
     minimumHeight: 380
     visible: true
     title: chooser.title
-    color: theme.background
+    color: theme.surface
     flags: Qt.Dialog
 
     Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
-    Material.background: theme.background
+    Material.background: theme.surface
     Material.foreground: theme.foreground
 
     readonly property var folder: backend.model
     readonly property bool isSave: chooser.mode === "save"
     readonly property bool isSaveFiles: chooser.mode === "saveFiles"
     readonly property bool pickingDir: chooser.directory || isSaveFiles
-    readonly property bool typing: pathBar.editing || filterField.activeFocus
-                                   || (isSave && saveNameInput.activeFocus)
+    readonly property bool typing: pathBar.editing || filterField.active
+                                   || (isSave && saveName.active)
                                    || newFolderDialog.visible || overwriteDialog.visible
     property string pendingOverwritePath: ""
 
     readonly property bool canAccept: {
         if (isSave)
-            return saveNameInput.text.trim() !== "" && !saveNameInput.text.includes("/")
+            return saveName.text.trim() !== "" && !saveName.text.includes("/")
         if (pickingDir)
             return backend.path !== ""
         if (folder.selectedCount === 0)
@@ -42,13 +42,12 @@ ApplicationWindow {
     }
 
     function focusFiles() {
-        if (viewLoader.item)
-            (viewLoader.item as Item).forceActiveFocus()
+        pane.focusView()
     }
 
     function confirmSelection() {
         if (isSave) {
-            const name = saveNameInput.text.trim()
+            const name = saveName.text.trim()
             if (name === "" || name.includes("/"))
                 return
             const dest = (backend.path === "/" ? "" : backend.path) + "/" + name
@@ -100,7 +99,7 @@ ApplicationWindow {
             return
         }
         if (isSave) {
-            saveNameInput.text = folder.entryName(row)
+            saveName.text = folder.entryName(row)
             confirmSelection()
         } else if (!pickingDir) {
             chooser.acceptPaths([folder.entryPath(row)])
@@ -109,11 +108,11 @@ ApplicationWindow {
 
     Component.onCompleted: {
         if (isSave) {
-            saveNameInput.text = chooser.initialName
+            saveName.text = chooser.initialName
             Qt.callLater(function() {
-                saveNameInput.forceActiveFocus()
-                const dot = saveNameInput.text.lastIndexOf(".")
-                saveNameInput.select(0, dot > 0 ? dot : saveNameInput.text.length)
+                saveName.input.forceActiveFocus()
+                const dot = saveName.text.lastIndexOf(".")
+                saveName.input.select(0, dot > 0 ? dot : saveName.text.length)
             })
         } else {
             focusFiles()
@@ -128,7 +127,7 @@ ApplicationWindow {
                 const p = folder.firstSelectedPath
                 const parts = p.split("/")
                 if (parts.length > 0)
-                    saveNameInput.text = parts[parts.length - 1]
+                    saveName.text = parts[parts.length - 1]
             }
         }
     }
@@ -139,7 +138,7 @@ ApplicationWindow {
     Shortcut { sequence: "Alt+Up"; onActivated: backend.up() }
     Shortcut { sequence: "Backspace"; enabled: !win.typing; onActivated: backend.up() }
     Shortcut { sequence: "Ctrl+L"; onActivated: pathBar.startEditing() }
-    Shortcut { sequence: "Ctrl+F"; onActivated: { filterField.forceActiveFocus(); filterField.selectAll() } }
+    Shortcut { sequence: "Ctrl+F"; onActivated: filterField.focusInput() }
     Shortcut { sequence: "Ctrl+H"; enabled: !win.typing; onActivated: folder.showHidden = !folder.showHidden }
     Shortcut { sequence: "Ctrl+Shift+N"; enabled: !win.typing; onActivated: { newFolderDialog.open() } }
     Shortcut { sequence: "Ctrl+1"; onActivated: backend.viewMode = 0 }
@@ -149,307 +148,135 @@ ApplicationWindow {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
 
-        // Toolbar
-        Rectangle {
+        RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 46
-            color: theme.background
+            Layout.preferredHeight: 52
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            spacing: 0
 
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                spacing: 4
-
-                IconButton { glyph: "back"; tip: qsTr("Back"); enabled: backend.canGoBack; onClicked: backend.back() }
-                IconButton { glyph: "forward"; tip: qsTr("Forward"); enabled: backend.canGoForward; onClicked: backend.forward() }
-                IconButton { glyph: "up"; tip: qsTr("Up one folder"); enabled: backend.canGoUp; onClicked: backend.up() }
-
-                PathBar {
-                    id: pathBar
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 120
-                    Layout.preferredHeight: 32
-                    Layout.leftMargin: 4
-                    onFinished: win.focusFiles()
-                }
-
-                Rectangle {
-                    Layout.preferredWidth: filterField.activeFocus || filterField.text !== "" ? 190 : 140
-                    Layout.preferredHeight: 32
-                    Layout.leftMargin: 4
-                    color: filterField.activeFocus ? theme.elevated : theme.surface
-                    radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
-                    border.color: filterField.activeFocus ? theme.accent : theme.borderSubtle
-                    border.width: 1
-                    Behavior on Layout.preferredWidth { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
-
-                    Glyph {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 9
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 14
-                        height: 14
-                        name: "search"
-                        color: theme.dim
-                    }
-                    TextInput {
-                        id: filterField
-                        anchors.fill: parent
-                        anchors.leftMargin: 28
-                        anchors.rightMargin: clearFilter.visible ? 24 : 8
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: theme.foreground
-                        selectionColor: theme.accent
-                        selectedTextColor: theme.accentForeground
-                        font.pixelSize: 13
-                        clip: true
-                        selectByMouse: true
-                        onTextChanged: win.folder.filter = text
-                        Keys.onEscapePressed: { text = ""; win.focusFiles() }
-                        onAccepted: win.focusFiles()
-                        Label {
-                            visible: !parent.text
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("Filter")
-                            color: theme.dim
-                            font: parent.font
-                        }
-                    }
-                    IconButton {
-                        id: clearFilter
-                        visible: filterField.text !== ""
-                        anchors.right: parent.right
-                        anchors.rightMargin: 3
-                        anchors.verticalCenter: parent.verticalCenter
-                        implicitWidth: 22
-                        implicitHeight: 22
-                        iconSize: 12
-                        glyph: "close"
-                        tip: qsTr("Clear filter")
-                        onClicked: { filterField.text = ""; win.focusFiles() }
-                    }
-                }
-
-                IconButton {
-                    visible: win.isSave || win.pickingDir
-                    glyph: "newFolder"
-                    tip: qsTr("New folder")
-                    onClicked: newFolderDialog.open()
-                }
-                IconButton {
-                    glyph: "eye"
-                    tip: qsTr("Show hidden files")
-                    active: win.folder.showHidden
-                    onClicked: win.folder.showHidden = !win.folder.showHidden
-                }
-                Rectangle {
-                    Layout.preferredWidth: 66
-                    Layout.preferredHeight: 32
-                    radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
-                    color: theme.surface
-                    border.color: theme.borderSubtle
-                    border.width: 1
-                    Row {
-                        anchors.centerIn: parent
-                        spacing: 2
-                        IconButton {
-                            implicitWidth: 28; implicitHeight: 26; iconSize: 16
-                            glyph: "list"; tip: qsTr("List view")
-                            active: backend.viewMode === 0
-                            onClicked: backend.viewMode = 0
-                        }
-                        IconButton {
-                            implicitWidth: 28; implicitHeight: 26; iconSize: 16
-                            glyph: "grid"; tip: qsTr("Icon view")
-                            active: backend.viewMode === 1
-                            onClicked: backend.viewMode = 1
-                        }
-                    }
-                }
+            IconButton { glyph: "back"; tip: qsTr("Back"); enabled: backend.canGoBack; onClicked: backend.back() }
+            IconButton { glyph: "forward"; tip: qsTr("Forward"); enabled: backend.canGoForward; onClicked: backend.forward() }
+            IconButton { glyph: "up"; tip: qsTr("Up one folder"); enabled: backend.canGoUp; onClicked: backend.up() }
+            PathBar {
+                id: pathBar
+                Layout.fillWidth: true
+                Layout.minimumWidth: 120
+                Layout.preferredHeight: 32
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                onFinished: win.focusFiles()
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.line }
+            DriftField {
+                id: filterField
+                Layout.preferredWidth: 160
+                glyph: "search"
+                hint: qsTr("Filter")
+                clearable: true
+                onEdited: win.folder.filter = text
+                onEscaped: { text = ""; win.focusFiles() }
+                onAccepted: win.focusFiles()
+                onMoved: by => { if (by > 0) win.focusFiles() }
+            }
+            SegmentedSwitch {
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                current: backend.viewMode === 1 ? 1 : 0
+                choices: [{ glyph: "list", tip: qsTr("List") }, { glyph: "grid", tip: qsTr("Icons") }]
+                onPicked: index => backend.viewMode = index
+            }
+            IconButton {
+                visible: win.isSave || win.pickingDir
+                glyph: "newFolder"
+                tip: qsTr("New folder")
+                onClicked: newFolderDialog.open()
+            }
+            IconButton {
+                glyph: "eye"
+                tip: qsTr("Show hidden files")
+                active: win.folder.showHidden
+                onClicked: win.folder.showHidden = !win.folder.showHidden
+            }
         }
 
-        // Body: Places sidebar + file view
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 0
-
+            Layout.rightMargin: 8
+            spacing: 8
             PlacesPane {
                 Layout.preferredWidth: 200
                 Layout.fillHeight: true
             }
-            Rectangle {
-                Layout.preferredWidth: 1
-                Layout.fillHeight: true
-                color: theme.line
-            }
-
-            Item {
+            FilePane {
+                id: pane
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                clip: true
-
-                Loader {
-                    id: viewLoader
-                    anchors.fill: parent
-                    sourceComponent: backend.viewMode === 0 ? chooserList : chooserGrid
-                }
-                Component {
-                    id: chooserList
-                    FileList {
-                        folder: backend.model
-                        panePath: backend.path
-                        paneIndex: 0
-                        chooserMode: true
-                        onItemActivated: row => win.handleActivate(row)
-                    }
-                }
-                Component {
-                    id: chooserGrid
-                    FileGrid {
-                        folder: backend.model
-                        panePath: backend.path
-                        paneIndex: 0
-                        chooserMode: true
-                        onItemActivated: row => win.handleActivate(row)
-                    }
-                }
-
-                ColumnLayout {
-                    visible: win.folder.count === 0 && !win.folder.loading
-                    anchors.centerIn: parent
-                    spacing: 8
-                    Glyph {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: 32
-                        Layout.preferredHeight: 32
-                        name: win.folder.error !== "" ? "warning" : "folder"
-                        color: theme.dim
-                        strokeWidth: 1.3
-                    }
-                    Label {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: win.folder.error !== "" ? win.folder.error
-                            : (win.folder.filter !== "" ? qsTr("Nothing matches that filter.") : qsTr("This folder is empty."))
-                        color: theme.dim
-                        font.pixelSize: 13
-                    }
-                }
+                chooserMode: true
+                onItemActivated: row => win.handleActivate(row)
+                onNewFolderWanted: newFolderDialog.open()
+                onFilterCleared: { filterField.text = ""; win.focusFiles() }
             }
         }
 
-        // Footer bar: save filename, filter selector, cancel & accept
-        Rectangle {
+        // What it will be called, which files to show, and the answer
+        RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: win.isSave ? 94 : 52
-            color: theme.surface
+            Layout.preferredHeight: 60
+            Layout.leftMargin: 16
+            Layout.rightMargin: 8
+            spacing: 8
 
-            Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: theme.line }
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                anchors.topMargin: 8
-                anchors.bottomMargin: 8
-                spacing: 8
-
-                // Save filename bar
-                RowLayout {
-                    visible: win.isSave
-                    Layout.fillWidth: true
-                    spacing: 10
-                    Label {
-                        text: qsTr("File name")
-                        font.pixelSize: 12
-                        color: theme.dim
-                    }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 34
-                        radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
-                        color: theme.background
-                        border.color: saveNameInput.activeFocus ? theme.accent : theme.borderSubtle
-                        border.width: 1
-                        TextInput {
-                            id: saveNameInput
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            verticalAlignment: TextInput.AlignVCenter
-                            color: theme.foreground
-                            selectionColor: theme.accent
-                            selectedTextColor: theme.accentForeground
-                            font.pixelSize: 13
-                            clip: true
-                            selectByMouse: true
-                            onAccepted: if (win.canAccept) win.confirmSelection()
-                            Keys.onEscapePressed: chooser.cancel()
-                        }
-                    }
-                }
-
-                // Bottom action row
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    // File filter selector
-                    ComboBox {
-                        visible: chooser.filters.length > 0 && !win.pickingDir
-                        Layout.preferredWidth: Math.min(260, win.width * 0.42)
-                        Layout.preferredHeight: 32
+            DriftField {
+                id: saveName
+                visible: win.isSave
+                Layout.fillWidth: true
+                Layout.preferredHeight: 36
+                hint: qsTr("File name")
+                onAccepted: if (win.canAccept) win.confirmSelection()
+                onEscaped: chooser.cancel()
+            }
+            Label {
+                visible: !win.isSave
+                Layout.fillWidth: true
+                font.pixelSize: 12
+                color: theme.dim
+                elide: Text.ElideRight
+                text: win.folder.selectedCount > 0 ? qsTr("%Ln selected", "", win.folder.selectedCount)
+                                                   : qsTr("%Ln items", "", win.folder.count)
+            }
+            DriftButton {
+                id: kinds
+                visible: chooser.filters.length > 0 && !win.pickingDir
+                Layout.maximumWidth: Math.min(240, win.width * 0.3)
+                implicitHeight: 36
+                text: chooser.filters.length > chooser.activeFilter && chooser.activeFilter >= 0 ? chooser.filters[chooser.activeFilter].label : ""
+                onClicked: kindMenu.popup(kinds, 0, -kindMenu.height - 4)
+                DriftMenu {
+                    id: kindMenu
+                    Repeater {
                         model: chooser.filters
-                        textRole: "label"
-                        currentIndex: chooser.activeFilter
-                        font.pixelSize: 12
-                        onActivated: idx => chooser.activeFilter = idx
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        font.pixelSize: 12
-                        color: theme.dim
-                        elide: Text.ElideRight
-                        text: win.folder.selectedCount > 0
-                              ? qsTr("%Ln selected", "", win.folder.selectedCount)
-                              : qsTr("%Ln items", "", win.folder.count)
-                    }
-
-                    Button {
-                        text: qsTr("Cancel")
-                        flat: true
-                        font.pixelSize: 13
-                        Material.roundedScale: theme.radius
-                        onClicked: chooser.cancel()
-                    }
-                    Rectangle {
-                        Layout.preferredWidth: Math.max(82, acceptLbl.implicitWidth + 28)
-                        Layout.preferredHeight: 34
-                        radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
-                        color: win.canAccept ? theme.accent : theme.elevated
-                        opacity: win.canAccept ? (acceptArea.pressed ? 0.85 : 1) : 0.45
-                        Label {
-                            id: acceptLbl
-                            anchors.centerIn: parent
-                            text: chooser.acceptLabel
-                            font.pixelSize: 13
-                            font.weight: Font.DemiBold
-                            color: win.canAccept ? theme.accentForeground : theme.dim
-                        }
-                        MouseArea {
-                            id: acceptArea
-                            anchors.fill: parent
-                            enabled: win.canAccept
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: win.confirmSelection()
+                        delegate: DriftMenuItem {
+                            required property int index
+                            required property var modelData
+                            text: modelData.label
+                            checkable: true
+                            checked: chooser.activeFilter === index
+                            onTriggered: chooser.activeFilter = index
                         }
                     }
                 }
+            }
+            DriftButton { implicitHeight: 36; text: qsTr("Cancel"); onClicked: chooser.cancel() }
+            DriftButton {
+                implicitHeight: 36
+                tone: "primary"
+                text: chooser.acceptLabel
+                enabled: win.canAccept
+                onClicked: win.confirmSelection()
             }
         }
     }
@@ -465,45 +292,18 @@ ApplicationWindow {
         onClosed: win.focusFiles()
     }
 
-    Dialog {
+    DriftDialog {
         id: overwriteDialog
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        focus: true
-        padding: 20
-        width: Math.min(400, Overlay.overlay ? Overlay.overlay.width - 32 : 400)
-        title: qsTr("Replace existing file?")
-        Material.roundedScale: theme.radius
-        background: Rectangle {
-            color: theme.elevated
-            border.color: theme.line
-            radius: Math.min(8, theme.radius > 0 ? theme.radius : 6)
-        }
-        footer: DialogButtonBox {
-            alignment: Qt.AlignRight
-            padding: 12
-            background: Item {}
-            Button {
-                text: qsTr("Cancel")
-                flat: true
-                Material.roundedScale: theme.radius
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-            }
-            Button {
+        title: qsTr("%1 is already here").arg(saveName.text.trim())
+        subtitle: qsTr("Saving replaces it.")
+        onClosed: saveName.input.forceActiveFocus()
+        actions: [
+            DriftButton { text: qsTr("Cancel"); onClicked: overwriteDialog.reject() },
+            DriftButton {
                 text: qsTr("Replace")
-                flat: true
-                Material.roundedScale: theme.radius
-                Material.foreground: theme.colors.red
-                onClicked: {
-                    overwriteDialog.accept()
-                    chooser.acceptPaths([win.pendingOverwritePath])
-                }
+                tone: "danger"
+                onClicked: { overwriteDialog.accept(); chooser.acceptPaths([win.pendingOverwritePath]) }
             }
-        }
-        Label {
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: qsTr("%1 already exists in this folder.").arg(saveNameInput.text.trim())
-        }
+        ]
     }
 }

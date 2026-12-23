@@ -17,6 +17,9 @@ Rectangle {
     signal newFolderWanted()
     signal filterCleared()
     signal closeWanted()
+    // In a file dialog a double click answers it instead of opening the file.
+    property bool chooserMode: false
+    signal itemActivated(int row)
 
     function focusView() {
         if (view)
@@ -90,6 +93,8 @@ Rectangle {
                 onPaneFocused: p => backend.activePane = p
                 onMenuRequested: (row, mx, my) => root.menuRequested(row, mx, my)
                 onRenameFinished: root.renameFinished()
+                chooserMode: root.chooserMode
+                onItemActivated: row => root.itemActivated(row)
             }
         }
         Component {
@@ -102,6 +107,8 @@ Rectangle {
                 onPaneFocused: p => backend.activePane = p
                 onMenuRequested: (row, mx, my) => root.menuRequested(row, mx, my)
                 onRenameFinished: root.renameFinished()
+                chooserMode: root.chooserMode
+                onItemActivated: row => root.itemActivated(row)
             }
         }
 
@@ -141,13 +148,13 @@ Rectangle {
                 onClicked: root.filterCleared()
             }
             DriftButton {
-                visible: root.folder.error === "" && root.folder.filter === "" && !backend.inTrash
+                visible: root.folder.error === "" && root.folder.filter === "" && !backend.inTrash && !root.chooserMode
                 text: qsTr("New folder")
                 glyph: "newFolder"
                 onClicked: root.newFolderWanted()
             }
             DriftButton {
-                visible: root.folder.error === "" && root.folder.filter === "" && backend.clipboardHasFiles && !backend.inTrash
+                visible: root.folder.error === "" && root.folder.filter === "" && backend.clipboardHasFiles && !backend.inTrash && !root.chooserMode
                 text: qsTr("Paste")
                 glyph: "paste"
                 onClicked: { backend.activePane = root.paneIndex; backend.paste() }
