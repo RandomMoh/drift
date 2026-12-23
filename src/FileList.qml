@@ -215,6 +215,7 @@ FocusScope {
             required property int items
             required property string emblem
             required property string stamp
+            required property string mark
             readonly property bool isRenaming: root.renamingPath !== "" && root.renamingPath === row.path
             width: ListView.view.width
             height: root.rowHeight
@@ -281,6 +282,7 @@ FocusScope {
                     kind: row.kind
                     path: row.path
                     stamp: row.stamp
+                    mark: row.mark
                     preview: true
                     isLink: row.isLink
                 }

@@ -153,6 +153,7 @@ FocusScope {
             required property bool cut
             required property string emblem
             required property string stamp
+            required property string mark
             readonly property bool isRenaming: root.renamingPath !== "" && root.renamingPath === tile.path
             width: GridView.view.cellWidth
             height: GridView.view.cellHeight
@@ -214,6 +215,7 @@ FocusScope {
                     kind: tile.kind
                     path: tile.path
                     stamp: tile.stamp
+                    mark: tile.mark
                     emblem: tile.emblem
                     isLink: tile.isLink
                     preview: true

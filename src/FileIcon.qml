@@ -96,10 +96,13 @@ Item {
         id: sheet
         visible: !root.folder && !root.hasPicture
         anchors.fill: parent
+        // Too small for its corner to be seen, a marked sheet is that color all over.
+        readonly property color paper: root.mark !== "" ? root.mix(theme.paper, root.hue, root.big ? 0.14 : 0.5)
+                                     : root.big ? theme.paper : root.mix(theme.paper, root.kindColor, 0.12)
         readonly property bool written: page.status === Image.Ready && page.implicitWidth > 1
 
         Outline {
-            color: root.big ? theme.paper : root.mix(theme.paper, root.kindColor, 0.12)
+            color: sheet.paper
             path: "M14 11a6 6 0 0 1 6-6h42l24 24v60a6 6 0 0 1-6 6h-60a6 6 0 0 1-6-6z"
         }
         Image {
@@ -111,10 +114,10 @@ Item {
             asynchronous: true
             visible: sheet.written
             sourceSize: Qt.size(168, 168)
-            source: root.paged ? backend.peekSource(root.path, false, theme.paper, theme.paperInk, root.stamp) : ""
+            source: root.paged ? backend.peekSource(root.path, false, sheet.paper, theme.paperInk, root.stamp) : ""
         }
         Outline {
-            color: root.mix(theme.background, theme.paperInk, theme.light ? 0.4 : 0.55)
+            color: root.mark !== "" ? root.hue : root.mix(theme.background, theme.paperInk, theme.light ? 0.4 : 0.55)
             path: "M62 5l24 24h-18a6 6 0 0 1-6-6z"
         }
         Glyph {
@@ -159,12 +162,27 @@ Item {
 
         Rectangle {
             id: edge
+            readonly property real markSize: Math.max(8, root.width * 0.24)
             anchors.centerIn: parent
             width: picture.paintedWidth
             height: picture.paintedHeight
             color: "transparent"
             border.width: 1
             border.color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.16)
+
+            Shape {
+                visible: root.mark !== ""
+                anchors.right: parent.right
+                width: edge.markSize
+                height: width
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    fillColor: root.hue
+                    strokeColor: "transparent"
+                    strokeWidth: -1
+                    PathPolyline { path: [Qt.point(0, 0), Qt.point(edge.markSize, 0), Qt.point(edge.markSize, edge.markSize), Qt.point(0, 0)] }
+                }
+            }
 
             // A film frame doesn't look like a film until something says so.
             Rectangle {
