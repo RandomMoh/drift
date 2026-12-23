@@ -10,6 +10,8 @@ public:
     explicit ThumbnailProvider(const QString &cacheDir = {});
     QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override;
 
+    // The thumbnail itself, from the cache or made now. Safe on any thread.
+    static QImage thumbnail(const QString &path, const QSize &target, const QString &cacheDir = {});
     static QString cachePathFor(const QString &filePath, const QString &cacheDir = {});
 
 private:

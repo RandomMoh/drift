@@ -1860,8 +1860,15 @@ QString Backend::formatSize(qint64 bytes) const {
     return QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeSIFormat);
 }
 
-QString Backend::thumbSource(const QString &path) const {
-    return "image://thumb/" + QString::fromLatin1(path.toUtf8().toBase64(QByteArray::Base64UrlEncoding));
+QString Backend::thumbSource(const QString &path, const QString &stamp) const {
+    return "image://thumb/" + QString::fromLatin1(path.toUtf8().toBase64(QByteArray::Base64UrlEncoding)) + '/' + stamp;
+}
+
+QString Backend::peekSource(const QString &path, bool folder, const QColor &paper, const QColor &ink,
+                            const QString &stamp) const {
+    return QStringLiteral("image://peek/%1/%2/%3/%4/%5")
+        .arg(folder ? "folder" : "page", paper.name().mid(1), ink.name().mid(1),
+             QString::fromLatin1(path.toUtf8().toBase64(QByteArray::Base64UrlEncoding)), stamp);
 }
 
 QString Backend::dragPreviewSource(const QStringList &paths) const {

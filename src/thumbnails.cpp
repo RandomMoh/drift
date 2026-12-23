@@ -9,6 +9,7 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryFile>
+#include <QThread>
 #include <QUrl>
 
 namespace {
@@ -80,14 +81,21 @@ QString ThumbnailProvider::cachePathFor(const QString &filePath, const QString &
 }
 
 QImage ThumbnailProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize) {
-    const QString path = QString::fromUtf8(QByteArray::fromBase64(id.toLatin1(), QByteArray::Base64UrlEncoding));
+    // What follows the slash only tells one version of the file from the next.
+    const QString path = QString::fromUtf8(QByteArray::fromBase64(id.section('/', 0, 0).toLatin1(), QByteArray::Base64UrlEncoding));
+    const QImage image = thumbnail(path, requestedSize.isValid() ? requestedSize : QSize(256, 256), m_cacheDir);
+    if (size)
+        *size = image.size();
+    return image;
+}
+
+QImage ThumbnailProvider::thumbnail(const QString &path, const QSize &target, const QString &cacheDir) {
     const QFileInfo srcInfo(path);
     if (!srcInfo.exists() || srcInfo.isDir())
         return {};
 
-    const QSize target = requestedSize.isValid() ? requestedSize : QSize(256, 256);
     const int cacheDim = std::max(256, std::max(target.width(), target.height()));
-    const QString cacheFile = cachePathFor(path, m_cacheDir);
+    const QString cacheFile = cachePathFor(path, cacheDir);
     const QFileInfo cacheInfo(cacheFile);
 
     // Avoid recursively caching files inside the thumbnail cache itself.
@@ -98,11 +106,8 @@ QImage ThumbnailProvider::requestImage(const QString &id, QSize *size, const QSi
         if (orig.isValid() && (orig.width() > target.width() || orig.height() > target.height()))
             cached.setScaledSize(orig.scaled(target, Qt::KeepAspectRatio));
         const QImage img = cached.read();
-        if (!img.isNull()) {
-            if (size)
-                *size = img.size();
+        if (!img.isNull())
             return img;
-        }
     }
 
     QImage image;
@@ -123,7 +128,7 @@ QImage ThumbnailProvider::requestImage(const QString &id, QSize *size, const QSi
 
     if (!image.isNull() && useCache) {
         QDir().mkpath(cacheInfo.absolutePath());
-        const QString tmpOut = cacheFile + QStringLiteral(".%1.tmp").arg(QCoreApplication::applicationPid());
+        const QString tmpOut = cacheFile + QStringLiteral(".%1-%2.tmp").arg(QCoreApplication::applicationPid()).arg(quintptr(QThread::currentThreadId()));
         if (image.save(tmpOut, "PNG")) {
             QFile::remove(cacheFile);
             QFile::rename(tmpOut, cacheFile);
@@ -134,7 +139,5 @@ QImage ThumbnailProvider::requestImage(const QString &id, QSize *size, const QSi
 
     if (!image.isNull() && (image.width() > target.width() || image.height() > target.height()))
         image = image.scaled(target, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    if (size)
-        *size = image.size();
     return image;
 }

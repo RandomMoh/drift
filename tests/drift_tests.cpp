@@ -23,6 +23,7 @@
 #include "drives.h"
 #include "fileops.h"
 #include "foldermodel.h"
+#include "peek.h"
 #include "searcher.h"
 #include "theme.h"
 #include "thumbnails.h"
@@ -213,7 +214,8 @@ struct Rig {
         backend = std::make_unique<Backend>(stateDir.filePath("settings.ini"), dir.path(), false);
         model = backend->model();
         engine = std::make_unique<QQmlApplicationEngine>();
-        engine->addImageProvider("thumb", new ThumbnailProvider);
+        engine->addImageProvider("thumb", new ThumbnailProvider(stateDir.filePath("thumbs")));
+        engine->addImageProvider("peek", new PeekProvider(stateDir.filePath("thumbs")));
         QObject::connect(engine.get(), &QQmlEngine::warnings, engine.get(), [this](const QList<QQmlError> &errors) {
             for (const auto &error : errors)
                 warnings << error.toString();
@@ -540,6 +542,78 @@ private slots:
         model.beginRubberBand(false);
         model.setRubberBand({3});
         QCOMPARE(model.selectedPaths(), QStringList({dir.path() + "/cherry.txt"}));
+    }
+
+    void datesReadTheWayPeopleSayThem() {
+        const QDateTime now(QDate(2026, 3, 10), QTime(15, 30));
+        const QLocale english(QLocale::English, QLocale::UnitedStates), danish(QLocale::Danish);
+        const auto text = [&now](const QDate &day, const QLocale &locale) {
+            // Some versions of the locale data put a narrow space before AM.
+            return FolderModel::dateText(QDateTime(day, QTime(9, 5)), now, locale).replace(QChar(0x202f), ' ');
+        };
+        QCOMPARE(text({2026, 3, 10}, english), QString("Today, 9:05 AM"));
+        QCOMPARE(text({2026, 3, 9}, english), QString("Yesterday, 9:05 AM"));
+        QCOMPARE(text({2026, 1, 4}, english), QString("Jan 4, 9:05 AM"));
+        QCOMPARE(text({2024, 6, 18}, english), QString("Jun 18, 2024"));
+        QVERIFY(text({2026, 1, 4}, danish).startsWith("4 jan"));
+        // A clock that was wrong once shouldn't hide the year.
+        QCOMPARE(text({2026, 9, 1}, english), QString("Sep 1, 2026"));
+        QCOMPARE(FolderModel::dateText({}, now, english), QString());
+    }
+
+    void folderModelCountsWhatFoldersHold() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"box/", "box/one.txt", "box/two.txt", "box/.hidden", "empty/", "repo/.git/", "small.txt"});
+        write(dir.path() + "/big.bin", QByteArray(5000, 'x'));
+        FolderModel model;
+        model.load(dir.path());
+        const auto value = [&](const char *name, int role) {
+            return model.data(model.index(model.indexOfPath(dir.path() + "/" + name)), role);
+        };
+        QTRY_COMPARE(value("box", FolderModel::ItemsRole).toInt(), 2);
+        QCOMPARE(value("empty", FolderModel::ItemsRole).toInt(), 0);
+        QCOMPARE(value("small.txt", FolderModel::ItemsRole).toInt(), -1);
+        QCOMPARE(value("repo", FolderModel::EmblemRole).toString(), QString("branch"));
+        QCOMPARE(value("box", FolderModel::EmblemRole).toString(), QString());
+        QCOMPARE(model.largestFile(), qint64(5000));
+        // A filter that hides the biggest one makes the next one the measure.
+        model.setFilter("small");
+        QVERIFY(model.largestFile() < 5000);
+    }
+
+    void peekShowsWhatIsInside() {
+        QTemporaryDir dir, cache;
+        populate(dir.path(), {"none/", "docs/", "docs/a.txt", "docs/b.txt", "docs/c.txt", "docs/d.txt"});
+        QImage red(64, 48, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        QVERIFY(red.save(dir.path() + "/docs/z.png"));
+
+        // Pictures come first, and never more than three stick out.
+        const QStringList papers = PeekProvider::papersIn(dir.path() + "/docs");
+        QCOMPARE(papers.size(), 3);
+        QCOMPARE(papers.first(), dir.path() + "/docs/z.png");
+
+        PeekProvider provider(cache.path());
+        const auto address = [](const char *mode, const QString &path) {
+            return QString("%1/ffffff/000000/%2/0").arg(QLatin1String(mode), QString::fromLatin1(path.toUtf8().toBase64(QByteArray::Base64UrlEncoding)));
+        };
+        QSize size;
+        const QImage fan = provider.requestImage(address("folder", dir.path() + "/docs"), &size, {160, 160});
+        QCOMPARE(fan.size(), QSize(160, 160));
+        // The red picture stands in front, in the middle.
+        QCOMPARE(QColor(fan.pixel(80, 40)).red(), 255);
+        QVERIFY(QColor(fan.pixel(80, 40)).green() < 40);
+
+        // Nothing to show is one clear dot, not an error.
+        QCOMPARE(provider.requestImage(address("folder", dir.path() + "/none"), &size, {160, 160}).size(), QSize(1, 1));
+        write(dir.path() + "/raw.bin", QByteArray("\0\1\2\3", 4));
+        QCOMPARE(provider.requestImage(address("page", dir.path() + "/raw.bin"), &size, {160, 160}).size(), QSize(1, 1));
+        QCOMPARE(provider.requestImage("nonsense", &size, {}).size(), QSize(1, 1));
+
+        write(dir.path() + "/note.md", "# Title\n\nfirst\tline\n\n\n");
+        QCOMPARE(PeekProvider::firstLines(dir.path() + "/note.md", 9), QStringList({"# Title", "", "first  line"}));
+        QCOMPARE(PeekProvider::firstLines(dir.path() + "/note.md", 1), QStringList({"# Title"}));
+        QCOMPARE(PeekProvider::firstLines(dir.path() + "/docs/z.png", 3), QStringList());
     }
 
     void folderModelKnowsTheBranch() {

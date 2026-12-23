@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QObject>
@@ -204,7 +205,11 @@ public:
     Q_INVOKABLE QVariantMap previewData(const QString &path) const;
     Q_INVOKABLE QVariantMap trashInfo(const QString &path) const;
     Q_INVOKABLE QString formatSize(qint64 bytes) const;
-    Q_INVOKABLE QString thumbSource(const QString &path) const;
+    // The stamp tells versions of a file apart, so an edited one is drawn anew.
+    Q_INVOKABLE QString thumbSource(const QString &path, const QString &stamp = {}) const;
+    // What is inside a folder, or on a text file's first page (see PeekProvider).
+    Q_INVOKABLE QString peekSource(const QString &path, bool folder, const QColor &paper, const QColor &ink,
+                                   const QString &stamp = {}) const;
     Q_INVOKABLE QString dragPreviewSource(const QStringList &paths) const;
     Q_INVOKABLE QString uriListForPaths(const QStringList &paths) const;
 
