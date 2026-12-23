@@ -213,7 +213,7 @@ FocusScope {
                             width: parent.width - 12
                             text: part.modelData.more > 0 ? qsTr("%Ln smaller", "", part.modelData.more) : part.modelData.name
                             font.pixelSize: 11
-                            color: part.modelData.more > 0 ? theme.dim : theme.soft
+                            color: part.modelData.more > 0 ? theme.dim : theme.foreground
                             elide: Text.ElideRight
                         }
                     }
@@ -247,6 +247,7 @@ FocusScope {
         height: 40
         Label {
             visible: !!root.under
+            horizontalAlignment: Text.AlignLeft
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - total.width - 16
             text: {
