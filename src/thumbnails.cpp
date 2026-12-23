@@ -94,8 +94,17 @@ QImage ThumbnailProvider::thumbnail(const QString &path, const QSize &target, co
     if (!srcInfo.exists() || srcInfo.isDir())
         return {};
 
-    const int cacheDim = std::max(256, std::max(target.width(), target.height()));
-    const QString cacheFile = cachePathFor(path, cacheDir);
+    const int cacheDim = [&] {
+        const int side = std::max(target.width(), target.height());
+        return side <= 256 ? 256 : (side <= 512 ? 512 : 1024);
+    }();
+    QString cacheFile = cachePathFor(path, cacheDir);
+    // The freedesktop spec keeps each size in a folder of its own, so a small
+    // one made for the grid isn't stretched to fill a large view.
+    if (cacheDim > 256) {
+        const QFileInfo small(cacheFile);
+        cacheFile = QFileInfo(small.absolutePath()).absolutePath() + (cacheDim > 512 ? "/xx-large/" : "/x-large/") + small.fileName();
+    }
     const QFileInfo cacheInfo(cacheFile);
 
     // Avoid recursively caching files inside the thumbnail cache itself.
