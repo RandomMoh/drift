@@ -52,4 +52,4 @@ Other:
 
 ## Rules
 
-Read `CLAUDE.md`: commits go straight to `main`, 3 to 5 lowercase words, no filler.
+Read `CLAUDE.md`: commits go straight to `main`, 3 to 6 lowercase words, no filler.

@@ -2,8 +2,9 @@
 
 ## Commits
 
+- Many small commits, one idea each.
 - Commit straight to `main`. No feature branches, no pull requests.
-- The message is 3 to 5 words, all lowercase, plain and specific. No full stop, no prefixes like `feat:`.
+- The message is 3 to 6 words, all lowercase, plain and specific. No full stop, no prefixes like `feat:`.
 - No filler or marketing words (polish, enhance, streamline, robust, seamless, leverage).
 - No trailers: no `Co-Authored-By`, no "generated with" lines.
 - Good: `fix sidebar highlight jump`, `add rename shortcut`, `speed up folder load`.
