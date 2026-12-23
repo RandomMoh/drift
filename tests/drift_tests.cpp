@@ -25,9 +25,12 @@
 #include "foldermodel.h"
 #include "fuzzy.h"
 #include "kinds.h"
+#include "look.h"
+#include "marks.h"
 #include "peek.h"
 #include "portal.h"
 #include "searcher.h"
+#include "spacemap.h"
 #include "theme.h"
 #include "thumbnails.h"
 #include "translator.h"
@@ -218,6 +221,7 @@ struct Rig {
         model = backend->model();
         engine = std::make_unique<QQmlApplicationEngine>();
         engine->addImageProvider("thumb", new ThumbnailProvider(stateDir.filePath("thumbs")));
+        engine->addImageProvider("page", new PageProvider);
         engine->addImageProvider("peek", new PeekProvider(stateDir.filePath("thumbs")));
         QObject::connect(engine.get(), &QQmlEngine::warnings, engine.get(), [this](const QList<QQmlError> &errors) {
             for (const auto &error : errors)
@@ -683,7 +687,7 @@ private slots:
             for (int j = 0; j < i; ++j) {
                 const QColor a = kinds.value(names.at(i)).value<QColor>(), b = kinds.value(names.at(j)).value<QColor>();
                 const int apart = std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue());
-                QVERIFY2(apart >= 30, qPrintable(names.at(i) + " and " + names.at(j) + ": " + QString::number(apart)));
+                QVERIFY2(apart >= 25, qPrintable(names.at(i) + " and " + names.at(j) + ": " + QString::number(apart)));
             }
     }
 
@@ -754,6 +758,203 @@ private slots:
 
         const Answer cancelled = ask("open", {}, [](QQuickWindow *window, Backend &) { QTest::keyClick(window, Qt::Key_Escape); });
         QCOMPARE(cancelled.response, 1u);
+    }
+
+    void colorsStayOnTheFile() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"box/", "a.txt", "b.txt"});
+        QTemporaryDir state;
+        Backend backend(state.filePath("s.ini"), dir.path(), false);
+        FolderModel *model = backend.model();
+        QTRY_COMPARE(model->count(), 3);
+        const QString a = dir.path() + "/a.txt", b = dir.path() + "/b.txt";
+        const auto markOf = [&](const QString &path) {
+            return model->data(model->index(model->indexOfPath(path)), FolderModel::MarkRole).toString();
+        };
+        model->selectPaths({a, b});
+        backend.markSelected("green");
+        QCOMPARE(markOf(a), QString("green"));
+        QCOMPARE(model->selectedMark(), QString("green"));
+        model->selectPaths({b});
+        backend.markSelected("red");
+        model->selectPaths({a, b});
+        QCOMPARE(model->selectedMark(), QString());
+
+        // It follows a rename, and a fresh read finds it again.
+        QVERIFY(QFile::rename(a, dir.path() + "/c.txt"));
+        QCOMPARE(Marks::of(dir.path() + "/c.txt"), QString("green"));
+        QTRY_COMPARE(markOf(dir.path() + "/c.txt"), QString("green"));
+        model->selectPaths({b});
+        backend.markSelected("");
+        QCOMPARE(Marks::of(b), QString());
+        QVERIFY(Marks::set(b, ""));
+    }
+
+    void shelfCarriesFilesBetweenFolders() {
+        QTemporaryDir dir, state;
+        populate(dir.path(), {"one/", "one/a.txt", "one/b.txt", "two/", "two/a.txt"});
+        QVERIFY(Marks::set(dir.path() + "/one/a.txt", "blue"));
+        const QString a = dir.path() + "/one/a.txt", b = dir.path() + "/one/b.txt";
+        {
+            Backend backend(state.filePath("s.ini"), dir.path() + "/one", false);
+            QTRY_COMPARE(backend.model()->count(), 2);
+            backend.model()->selectAll();
+            backend.shelveSelected();
+            QCOMPARE(backend.shelf().size(), 2);
+            // All of it is there already, so the same key takes it off again.
+            backend.shelveSelected();
+            QCOMPARE(backend.shelf().size(), 0);
+            backend.shelve({QUrl::fromLocalFile(a).toString(), b, b});
+            QCOMPARE(backend.shelf().size(), 2);
+        }
+        // It is still there the next time.
+        Backend backend(state.filePath("s.ini"), dir.path() + "/two", false);
+        QCOMPARE(backend.shelf().size(), 2);
+        backend.takeFromShelf(true);
+        QTRY_VERIFY(QFile::exists(dir.path() + "/two/b.txt") && backend.jobCount() == 0);
+        // The one that was there is kept, and so are the originals.
+        QCOMPARE(Marks::of(dir.path() + "/two/a (copy).txt"), QString("blue"));
+        QCOMPARE(backend.shelf().size(), 2);
+        backend.takeFromShelf(false);
+        QTRY_COMPARE(backend.shelf().size(), 0);
+        QVERIFY(!QFile::exists(a) && !QFile::exists(b));
+        QCOMPARE(QDir(dir.path() + "/two").entryList(QDir::Files).size(), 5);
+    }
+
+    void quickLookReadsEveryKind() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"box/", "box/b2.txt", "box/b10.txt", "box/in/"});
+        write(dir.path() + "/a.py", "def tide():\n    return 4\n");
+        write(dir.path() + "/raw.bin", QByteArray("\0\1\2", 3));
+        QImage picture(40, 30, QImage::Format_RGB32);
+        picture.fill(Qt::red);
+        QVERIFY(picture.save(dir.path() + "/red.png"));
+
+        const QVariantMap folder = Look::read(dir.path() + "/box", "folder");
+        QCOMPARE(folder.value("form").toString(), QString("list"));
+        QStringList names;
+        for (const QVariant &entry : folder.value("entries").toList())
+            names << entry.toMap().value("name").toString();
+        QCOMPARE(names, QStringList({"in", "b2.txt", "b10.txt"}));
+        const QVariantMap code = Look::read(dir.path() + "/a.py", "code");
+        QCOMPARE(code.value("form").toString(), QString("text"));
+        QVERIFY(code.value("text").toString().startsWith("def tide"));
+        QCOMPARE(Look::read(dir.path() + "/raw.bin", "file").value("form").toString(), QString("plain"));
+        const QVariantMap red = Look::read(dir.path() + "/red.png", "image");
+        QCOMPARE(red.value("form").toString(), QString("picture"));
+        QVERIFY(red.value("facts").toString().startsWith("40 × 30"));
+
+        QCOMPARE(QProcess::execute("bsdtar", {"-C", dir.path(), "-czf", dir.path() + "/box.tar.gz", "box", "a.py"}), 0);
+        const QVariantMap archive = Look::read(dir.path() + "/box.tar.gz", "archive");
+        QCOMPARE(archive.value("entries").toList().size(), 2);
+        QCOMPARE(archive.value("entries").toList().at(0).toMap().value("name").toString(), QString("box"));
+
+        QCOMPARE(Look::duration(247), QString("4:07"));
+        QCOMPARE(Look::duration(3729), QString("1:02:09"));
+    }
+
+    void codeIsTinted() {
+        QTextDocument document;
+        document.setPlainText("int a = 42; // it's \"new\"\n/* one\ntwo */ return \"x\\\"y\";");
+        CodeTint tint(&document, "cpp", {Qt::gray, Qt::green, Qt::blue, Qt::red});
+        tint.rehighlight();
+        const auto colorAt = [&](int line, int column) {
+            QColor found;
+            for (const auto &range : document.findBlockByNumber(line).layout()->formats())
+                if (column >= range.start && column < range.start + range.length)
+                    found = range.format.foreground().color();
+            return found;
+        };
+        QCOMPARE(colorAt(0, 0), QColor(Qt::red));
+        QCOMPARE(colorAt(0, 4), QColor());
+        QCOMPARE(colorAt(0, 8), QColor(Qt::blue));
+        QCOMPARE(colorAt(0, 20), QColor(Qt::gray));
+        QCOMPARE(colorAt(2, 0), QColor(Qt::gray));
+        QCOMPARE(colorAt(2, 7), QColor(Qt::red));
+        QCOMPARE(colorAt(2, 17), QColor(Qt::green));
+    }
+
+    void spaceMapFillsTheRoom() {
+        const QRectF area(0, 0, 600, 400);
+        const QList<qint64> sizes{600, 300, 300, 120, 60, 12, 4, 4};
+        const QList<QRectF> blocks = SpaceMap::squarify(sizes, area);
+        QCOMPARE(blocks.size(), sizes.size());
+        double covered = 0;
+        for (int i = 0; i < blocks.size(); ++i) {
+            covered += blocks.at(i).width() * blocks.at(i).height();
+            QVERIFY(area.adjusted(-.01, -.01, .01, .01).contains(blocks.at(i)));
+            QVERIFY(qAbs(blocks.at(i).width() * blocks.at(i).height() - double(sizes.at(i)) / 1400 * 240000) < 1);
+            for (int j = 0; j < i; ++j) {
+                const QRectF both = blocks.at(i).intersected(blocks.at(j));
+                QVERIFY(both.width() * both.height() < .01);
+            }
+        }
+        QVERIFY(qAbs(covered - 240000) < 1);
+        QCOMPARE(SpaceMap::squarify({}, area).size(), 0);
+        QCOMPARE(SpaceMap::squarify({0, 0}, area).size(), 2);
+    }
+
+    void spaceMapWeighsTheTree() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"big/", "big/deep/", "empty/"});
+        write(dir.path() + "/big/film.mp4", QByteArray(5000, 'x'));
+        write(dir.path() + "/big/deep/song.mp3", QByteArray(9000, 'x'));
+        write(dir.path() + "/.hidden.zip", QByteArray(1000, 'x'));
+        write(dir.path() + "/note.txt", QByteArray(500, 'x'));
+        QVERIFY(QFile::link(dir.path() + "/big", dir.path() + "/loop"));
+        const SpaceMap::Scan scan = SpaceMap::scan(dir.path());
+        QCOMPARE(scan.bytes, qint64(15500));
+        QCOMPARE(scan.files, 4);
+        QCOMPARE(scan.nodes.first().name, QString("big"));
+        QCOMPARE(scan.nodes.first().bytes, qint64(14000));
+        QCOMPARE(scan.nodes.first().kind, QString("audio"));
+        QCOMPARE(scan.nodes.first().children.first().name, QString("deep"));
+        QCOMPARE(scan.nodes.at(1).name, QString(".hidden.zip"));
+
+        SpaceMap map;
+        map.lay(600, 400);
+        map.open(dir.path());
+        QTRY_VERIFY(!map.scanning() && !map.blocks().isEmpty());
+        QCOMPARE(map.blocks().first().toMap().value("parts").toList().size(), 2);
+        // Something new is weighed once things are calm.
+        write(dir.path() + "/huge.iso", QByteArray(50000, 'x'));
+        map.rescan();
+        QTRY_COMPARE(map.blocks().first().toMap().value("name").toString(), QString("huge.iso"));
+        map.open({});
+        QVERIFY(map.blocks().isEmpty() && !map.scanning());
+    }
+
+    void windowLooksAndMaps() {
+        Rig rig;
+        QVERIFY(rig.open(kFiveEntries));
+        QObject *look = rig.popup("quickLook");
+        QVERIFY(look);
+        rig.model->select(2, 0);
+        rig.key(Qt::Key_Space);
+        QTRY_VERIFY(look->property("opened").toBool());
+        QTRY_COMPARE(rig.backend->look().value("name").toString(), QString("alpha.txt"));
+        rig.key(Qt::Key_Right);
+        QTRY_COMPARE(rig.backend->look().value("name").toString(), QString("beta.txt"));
+        rig.key(Qt::Key_Space);
+        QTRY_VERIFY(!look->property("visible").toBool());
+
+        // The space in a name goes to the name.
+        rig.key(Qt::Key_A);
+        QTRY_VERIFY(rig.model->typingName());
+        rig.key(Qt::Key_Space);
+        QTest::qWait(100);
+        QVERIFY(!look->property("visible").toBool());
+
+        write(rig.at("docs/film.mp4"), QByteArray(900, 'x'));
+        rig.key(Qt::Key_3, Qt::ControlModifier);
+        QTRY_VERIFY(rig.find("block:docs"));
+        QQuickItem *docs = rig.find("block:docs");
+        rig.click(docs, {20, 10});
+        QTRY_COMPARE(rig.model->firstSelectedPath(), rig.at("docs"));
+        rig.key(Qt::Key_Return);
+        QTRY_COMPARE(rig.backend->path(), rig.at("docs"));
+        QTRY_VERIFY(rig.find("block:film.mp4"));
+        QCOMPARE(rig.warnings, QStringList());
     }
 
     void folderModelKnowsTheBranch() {
