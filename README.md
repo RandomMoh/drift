@@ -4,12 +4,18 @@
 
 A fast point-and-click file manager for Omarchy (Arch, Hyprland). C++17 and Qt Quick 6, following the Omarchy theme, Hyprland corner radius, and desktop language live.
 
-- **Drives and network mounts before they are opened.** Every local disk and partition appears in the sidebar via UDisks2, mounted or not, alongside active GVfs network mounts. Click to mount and open; right-click for actions or click eject to unmount.
-- **Tabs, split view, and responsive layout.** Open folders in tabs (`Ctrl+T`, middle-click) with session restore across restarts, toggle dual-pane split view (`F3`) for side-by-side work, or tile down to narrow windows where the sidebar becomes an overlay drawer.
-- **Inspector and disk-cached previews.** Images, videos (`ffmpegthumbnailer`/`ffmpeg`), and PDFs (`pdftoppm`) render cached thumbnails in the grid and inspector pane (`Ctrl+I`), alongside text/code previews and async recursive folder size calculation.
-- **Safe transfers with progress, cancel, and undo.** Chunked copy/move jobs report live byte progress and speed, prompt on name conflicts (Keep both, Replace, Skip), can be cancelled mid-transfer, and feed an in-session Undo/Redo stack (`Ctrl+Z` / `Ctrl+Shift+Z`).
-- **Inline and batch rename.** Press `F2` on one item to rename inline, or on multiple items for find/replace, prefix/suffix, and sequential numbering with live preview.
-- **Real desktop trash, Open With, archives, and search.** Uses `gio trash` with `.trashinfo` restoration and undo, discovers `.desktop` apps for "Open with...", compresses/extracts archives via `bsdtar`, searches subfolders recursively (`Ctrl+Shift+F`), and jumps anywhere via the command palette (`Ctrl+K`).
+- **Folders that show what's inside.** A folder wears its own photos and pages, documents show their first lines, and a git folder names its branch in the status bar.
+- **Space map.** `Ctrl+3` draws the folder by weight, two levels deep and colored by kind of file, hidden files included. It stays on one disk and updates when files change.
+- **Quick look.** `Space` opens a picture, PDF, text file, archive or folder without starting an app. The arrow keys go to the next file.
+- **Shelf.** `Ctrl+S` puts files on a shelf that stays while you browse. Copy or move them all once you reach the right folder.
+- **Colors.** Mark files and folders with one of six colors from the right-click menu. The mark is stored on the file, so it survives renames, moves and copies on disks with extended attributes.
+- **Every disk in the sidebar.** Partitions appear through UDisks2 whether or not they are mounted, next to GVfs network mounts. Click to mount and open.
+- **Transfers that lose nothing.** Copies and moves show progress, ask about name conflicts (keep both, replace, skip), can be cancelled, and can be undone with `Ctrl+Z`.
+- **Tabs and split view.** Tabs come back after a restart, `F3` puts two folders side by side, and narrow windows turn the sidebar into a drawer.
+- **Rename one or many.** `F2` renames in place, or opens find and replace with numbering and a preview when several files are selected.
+- **The rest of the desktop.** Drift can be the system's file dialog and answers "show in folder" from other apps. It uses the desktop trash, "Open with" and archives through `bsdtar`.
+
+![A home folder drawn as a space map](docs/space-map.png)
 
 ```
 drift [--new-window] [folder]
@@ -28,7 +34,9 @@ drift [--new-window] [folder]
 | Ctrl+B / Ctrl+I | Toggle sidebar, toggle inspector |
 | Ctrl+L | Type a path |
 | Ctrl+F | Filter this folder |
-| Ctrl+1 / Ctrl+2 | List view, icon view |
+| Space | Quick look |
+| Ctrl+S | Put on the shelf |
+| Ctrl+1 / Ctrl+2 / Ctrl+3 | List, icons, space map |
 | Ctrl++ / Ctrl+- / Ctrl+0 | Resize grid icons |
 | Ctrl+H | Show or hide hidden files |
 | Ctrl+D | Pin or unpin folder in sidebar |
