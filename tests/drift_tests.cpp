@@ -25,6 +25,7 @@
 #include "foldermodel.h"
 #include "fuzzy.h"
 #include "kinds.h"
+#include "dragpreview.h"
 #include "look.h"
 #include "marks.h"
 #include "peek.h"
@@ -954,6 +955,54 @@ private slots:
         rig.key(Qt::Key_Return);
         QTRY_COMPARE(rig.backend->path(), rig.at("docs"));
         QTRY_VERIFY(rig.find("block:film.mp4"));
+        QCOMPARE(rig.warnings, QStringList());
+    }
+
+    void otherAppsCanShowFiles() {
+        FileManagerService service;
+        QSignalSpy folders(&service, &FileManagerService::showFoldersRequested);
+        QSignalSpy items(&service, &FileManagerService::showItemsRequested);
+        QSignalSpy properties(&service, &FileManagerService::showPropertiesRequested);
+        service.ShowFolders({"file:///srv/two%20words", "https://example.com/x"}, {});
+        QCOMPARE(folders.count(), 1);
+        QCOMPARE(folders.first().first().toStringList(), QStringList{"/srv/two words"});
+        service.ShowItems({"file:///srv/a%23b.txt", "file:///srv/c.txt"}, {});
+        QCOMPARE(items.first().first().toStringList(), QStringList({"/srv/a#b.txt", "/srv/c.txt"}));
+        service.ShowItemProperties({"file:///srv/a.txt", "file:///srv/b.txt"}, {});
+        QCOMPARE(properties.first().first().toString(), QString("/srv/a.txt"));
+        // An address that isn't a file here asks for nothing.
+        service.ShowItems({"sftp://host/a.txt"}, {});
+        service.ShowFolders({}, {});
+        QCOMPARE(items.count(), 1);
+        QCOMPARE(folders.count(), 1);
+    }
+
+    void draggedFilesHaveACard() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"box/", "note.txt"});
+        Theme theme;
+        DragPreviewProvider provider(&theme);
+        QCOMPARE(DragPreviewProvider::encodeId({}), QString());
+        for (const QStringList &paths : {QStringList{dir.path() + "/note.txt"}, QStringList{dir.path() + "/box", dir.path() + "/note.txt"},
+                                         QStringList{dir.path() + "/gone.txt"}}) {
+            QSize size;
+            const QPixmap card = provider.requestPixmap(DragPreviewProvider::encodeId(paths), &size, {});
+            QVERIFY(!card.isNull());
+            QVERIFY(size.width() > 0 && size.height() > 0);
+        }
+    }
+
+    void droppedFoldersArePinned() {
+        Rig rig;
+        QVERIFY(rig.open({"docs/", "photos/", "alpha.txt"}));
+        QVERIFY(rig.backend->addBookmarks({QUrl::fromLocalFile(rig.at("docs")).toString(), QUrl::fromLocalFile(rig.at("alpha.txt")).toString()}));
+        QVERIFY(rig.backend->isBookmarked(rig.at("docs")));
+        QVERIFY(!rig.backend->isBookmarked(rig.at("alpha.txt")));
+        // Pinning it again must not unpin it or list it twice.
+        rig.backend->addBookmarks({QUrl::fromLocalFile(rig.at("docs")).toString()});
+        QVERIFY(rig.backend->isBookmarked(rig.at("docs")));
+        rig.backend->removeBookmark(rig.at("docs"));
+        QVERIFY(!rig.backend->isBookmarked(rig.at("docs")));
         QCOMPARE(rig.warnings, QStringList());
     }
 
