@@ -1,4 +1,5 @@
 #include "fileops.h"
+#include "kinds.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -148,6 +149,7 @@ MeasureResult measurePath(const QString &path, std::atomic_bool *cancelled) {
         r.items = 1;
         return r;
     }
+    Kinds::ByName byName;
     QDirIterator it(path, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System,
                     QDirIterator::Subdirectories);
     while (it.hasNext()) {
@@ -158,8 +160,10 @@ MeasureResult measurePath(const QString &path, std::atomic_bool *cancelled) {
         it.next();
         const QFileInfo fi = it.fileInfo();
         ++r.items;
-        if (!fi.isDir() && !fi.isSymLink())
+        if (!fi.isDir() && !fi.isSymLink()) {
             r.bytes += fi.size();
+            r.kinds[byName.of(fi)] += fi.size();
+        }
     }
     return r;
 }

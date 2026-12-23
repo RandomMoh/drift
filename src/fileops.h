@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QList>
 #include <QPair>
 #include <QString>
@@ -30,6 +31,8 @@ struct MeasureResult {
     qint64 bytes = 0;
     int items = 0;
     bool cancelled = false;
+    // Bytes for every kind of file (see Kinds).
+    QHash<QString, qint64> kinds;
 };
 
 // Joins directory and entry name without producing "//name" at "/".
