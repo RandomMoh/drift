@@ -164,6 +164,16 @@ QtObject {
         frame.running = true
     }
 
+    // Goes this far from where it is heading, for a page at a time.
+    function by(distance) {
+        const at = frame.running ? targetY : view.contentY
+        stop()
+        dampRate = 18
+        targetY = limit(at + distance)
+        hasWritten = true
+        frame.running = true
+    }
+
     // Scrolls smoothly just far enough that [top, bottom] is in view.
     function reveal(top, bottom) {
         const at = frame.running ? targetY : view.contentY
