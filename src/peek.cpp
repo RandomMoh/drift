@@ -150,8 +150,13 @@ QImage PeekProvider::requestImage(const QString &id, QSize *size, const QSize &r
         const QSize wanted = requestedSize.isValid() && !requestedSize.isEmpty() ? requestedSize : QSize(160, 160);
         if (parts.at(0) == QLatin1String("folder"))
             image = fan(path, wanted, colors);
-        else if (!firstLines(path, 1).isEmpty())
-            image = page(path, wanted, colors);
+        else if (!firstLines(path, 1).isEmpty()) {
+            // The icon draws the sheet itself, and turns down its corner.
+            image = page(path, wanted, {Qt::transparent, colors.ink});
+            QPainter corner(&image);
+            corner.setCompositionMode(QPainter::CompositionMode_Clear);
+            corner.fillRect(QRectF(image.width() * .67, 0, image.width() * .33, image.height() * .3), Qt::transparent);
+        }
     }
     if (size)
         *size = image.size();
