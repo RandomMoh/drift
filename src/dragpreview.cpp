@@ -20,59 +20,39 @@ QColor blendAlpha(QColor c, qreal a) {
     return c;
 }
 
-void drawSemanticIcon(QPainter &p, const QRectF &r, const QFileInfo &fi, const Theme *theme) {
-    const QColor fg = theme ? theme->foreground() : QColor("#e6e6e9");
+// The same folder and sheet the window draws, small.
+void drawFileShape(QPainter &p, const QRectF &r, bool folder, const Theme *theme) {
+    const QColor bg = theme ? theme->background() : QColor("#0f0f12");
     const QColor accent = theme ? theme->accent() : QColor("#FFD60A");
-    const QColor dim = theme ? theme->dim() : QColor("#9a9aa6");
-
+    const bool light = theme && theme->light();
     p.save();
-    p.setRenderHint(QPainter::Antialiasing, true);
-
-    if (fi.isDir()) {
-        QPainterPath path;
-        const qreal x = r.x(), y = r.y(), w = r.width(), h = r.height();
-        path.moveTo(x + w * 0.10, y + h * 0.22);
-        path.lineTo(x + w * 0.38, y + h * 0.22);
-        path.lineTo(x + w * 0.48, y + h * 0.34);
-        path.lineTo(x + w * 0.90, y + h * 0.34);
-        path.lineTo(x + w * 0.90, y + h * 0.82);
-        path.lineTo(x + w * 0.10, y + h * 0.82);
-        path.closeSubpath();
-        p.setPen(QPen(accent, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.setBrush(blendAlpha(accent, 0.22));
-        p.drawPath(path);
+    p.setPen(Qt::NoPen);
+    p.translate(r.topLeft());
+    p.scale(r.width() / 100, r.height() / 100);
+    if (folder) {
+        QPainterPath back;
+        back.addRoundedRect(QRectF(5, 26, 90, 60), 7, 7);
+        back.addRoundedRect(QRectF(5, 17, 38, 30), 7, 7);
+        back.setFillRule(Qt::WindingFill);
+        p.fillPath(back, Theme::mix(bg, accent, light ? .86 : .42));
+        QPainterPath front;
+        front.addRoundedRect(QRectF(5, 41, 90, 46), 7, 7);
+        p.fillPath(front, Theme::mix(bg, accent, light ? .66 : .62));
     } else {
-        QColor tint = dim;
-        if (theme) {
-            static QMimeDatabase mimes;
-            const QVariantMap pal = theme->colors();
-            const QString m = mimes.mimeTypeForFile(fi, QMimeDatabase::MatchExtension).name();
-            if (m.startsWith("image/"))
-                tint = pal.value("magenta").value<QColor>();
-            else if (m.startsWith("video/"))
-                tint = pal.value("orange").value<QColor>();
-            else if (m.startsWith("audio/"))
-                tint = pal.value("green").value<QColor>();
-            else if (m.startsWith("text/"))
-                tint = pal.value("cyan").value<QColor>();
-            else if (m.contains("zip") || m.contains("tar") || m.contains("compress") || m.contains("archive"))
-                tint = pal.value("yellow").value<QColor>();
-            else
-                tint = fg;
-        }
-        const qreal x = r.x(), y = r.y(), w = r.width(), h = r.height();
-        QPainterPath doc;
-        doc.moveTo(x + w * 0.22, y + h * 0.12);
-        doc.lineTo(x + w * 0.60, y + h * 0.12);
-        doc.lineTo(x + w * 0.80, y + h * 0.32);
-        doc.lineTo(x + w * 0.80, y + h * 0.88);
-        doc.lineTo(x + w * 0.22, y + h * 0.88);
-        doc.closeSubpath();
-        p.setPen(QPen(tint, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.setBrush(blendAlpha(tint, 0.14));
-        p.drawPath(doc);
-        p.drawLine(QPointF(x + w * 0.60, y + h * 0.12), QPointF(x + w * 0.60, y + h * 0.32));
-        p.drawLine(QPointF(x + w * 0.60, y + h * 0.32), QPointF(x + w * 0.80, y + h * 0.32));
+        QPainterPath sheet;
+        sheet.moveTo(14, 5);
+        sheet.lineTo(62, 5);
+        sheet.lineTo(86, 29);
+        sheet.lineTo(86, 95);
+        sheet.lineTo(14, 95);
+        sheet.closeSubpath();
+        p.fillPath(sheet, theme ? theme->paper() : QColor("#36363c"));
+        QPainterPath corner;
+        corner.moveTo(62, 5);
+        corner.lineTo(86, 29);
+        corner.lineTo(62, 29);
+        corner.closeSubpath();
+        p.fillPath(corner, theme ? theme->faint() : QColor("#6a6a72"));
     }
     p.restore();
 }
@@ -128,7 +108,7 @@ QPixmap DragPreviewProvider::requestPixmap(const QString &id, QSize *size, const
     const QColor accent = m_theme ? m_theme->accent() : QColor("#FFD60A");
     const QColor accentFg = m_theme ? m_theme->accentForeground() : QColor("#000000");
     const QColor border = m_theme ? m_theme->line() : QColor("#36363c");
-    const qreal radius = m_theme ? std::clamp<qreal>(m_theme->radius(), 4.0, 8.0) : 6.0;
+    const qreal radius = m_theme ? qreal(m_theme->controlRadius()) : 6.0;
 
     QFont font = QGuiApplication::font();
     font.setPixelSize(13);
@@ -137,7 +117,7 @@ QPixmap DragPreviewProvider::requestPixmap(const QString &id, QSize *size, const
 
     QFont badgeFont = font;
     badgeFont.setPixelSize(11);
-    badgeFont.setWeight(QFont::Bold);
+    badgeFont.setWeight(QFont::Medium);
     const QFontMetrics bfm(badgeFont);
 
     const QString countText = count > 1 ? QString::number(count) : QString();
@@ -175,7 +155,7 @@ QPixmap DragPreviewProvider::requestPixmap(const QString &id, QSize *size, const
 
     // Main floating drag chip
     const QRectF cardRect(pad + 0.5, pad + 0.5, cardW - 1, cardH - 1);
-    p.setPen(QPen(blendAlpha(accent, 0.82), 1.2));
+    p.setPen(QPen(border, 1.0));
     p.setBrush(blendAlpha(surface, 0.96));
     p.drawRoundedRect(cardRect, radius, radius);
 
@@ -197,7 +177,7 @@ QPixmap DragPreviewProvider::requestPixmap(const QString &id, QSize *size, const
         p.setBrush(Qt::NoBrush);
         p.drawRoundedRect(iconRect, 4, 4);
     } else {
-        drawSemanticIcon(p, iconRect, fi, m_theme);
+        drawFileShape(p, iconRect, fi.isDir(), m_theme);
     }
 
     // Filename
@@ -212,7 +192,7 @@ QPixmap DragPreviewProvider::requestPixmap(const QString &id, QSize *size, const
         const QRectF badgeRect(pad + cardW - 10 - badgeW, pad + (cardH - 20) / 2.0, badgeW, 20);
         p.setPen(Qt::NoPen);
         p.setBrush(accent);
-        p.drawRoundedRect(badgeRect, 10, 10);
+        p.drawRoundedRect(badgeRect, 4, 4);
         p.setFont(badgeFont);
         p.setPen(accentFg);
         p.drawText(badgeRect, Qt::AlignCenter, countText);
