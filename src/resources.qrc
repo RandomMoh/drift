@@ -11,6 +11,9 @@
         <file alias="DriftDialog.qml">DriftDialog.qml</file>
         <file alias="DriftCheck.qml">DriftCheck.qml</file>
         <file alias="DriftSlider.qml">DriftSlider.qml</file>
+        <file alias="DriftMenu.qml">DriftMenu.qml</file>
+        <file alias="DriftMenuItem.qml">DriftMenuItem.qml</file>
+        <file alias="DriftMenuSeparator.qml">DriftMenuSeparator.qml</file>
         <file alias="Glyph.qml">Glyph.qml</file>
         <file alias="IconButton.qml">IconButton.qml</file>
         <file alias="FileIcon.qml">FileIcon.qml</file>
