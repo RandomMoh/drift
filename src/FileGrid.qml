@@ -65,8 +65,8 @@ FocusScope {
         readonly property int targetCell: backend.gridSize
         readonly property int columns: Math.max(1, Math.floor(width / targetCell))
         cellWidth: Math.floor(width / columns)
-        cellHeight: targetCell + 14
-        footer: Item { width: grid.width; height: 72 }
+        cellHeight: targetCell + 28
+        footer: Item { width: grid.width; height: 64 }
         ScrollBar.vertical: DriftScrollBar {}
 
         WheelHandler {
@@ -137,7 +137,7 @@ FocusScope {
             color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.12)
             border.color: theme.accent
             border.width: 1
-            radius: Math.min(4, theme.radius > 0 ? theme.radius : 3)
+            radius: theme.smallRadius
         }
 
         delegate: Item {
@@ -151,6 +151,8 @@ FocusScope {
             required property bool selected
             required property bool hidden
             required property bool cut
+            required property string emblem
+            required property string stamp
             readonly property bool isRenaming: root.renamingPath !== "" && root.renamingPath === tile.path
             width: GridView.view.cellWidth
             height: GridView.view.cellHeight
@@ -185,97 +187,59 @@ FocusScope {
             Rectangle {
                 id: tilePlate
                 anchors.fill: parent
-                anchors.margins: 5
-                radius: Math.min(7, theme.radius > 0 ? theme.radius : 5)
+                anchors.margins: 4
+                radius: theme.panelRadius
                 color: tileDrop.containsDrag ? theme.selected
-                     : (tile.selected ? theme.selected : (hover.hovered ? theme.hover : "transparent"))
+                     : (tile.selected ? (root.isActivePane ? theme.selected : theme.line)
+                                      : (hover.hovered ? theme.hover : "transparent"))
                 border.color: tileDrop.containsDrag ? theme.accent
-                            : (tile.selected ? (root.isActivePane ? theme.accent : theme.line) : "transparent")
+                            : (root.activeFocus && root.folder.currentRow === tile.index
+                               && !(tile.selected && root.folder.selectedCount === 1) ? theme.faint : "transparent")
                 border.width: 1
                 Behavior on color { ColorAnimation { duration: 90 } }
             }
             Column {
                 anchors.fill: parent
-                anchors.margins: 8
-                spacing: 6
+                anchors.margins: 12
+                spacing: 8
                 readonly property bool isDragged: dragProxy.Drag.active || (root.draggingSelected && tile.selected)
                 opacity: isDragged ? 0.30 : (tile.cut ? 0.42 : (tile.hidden ? 0.58 : 1))
                 Behavior on opacity { NumberAnimation { duration: 90 } }
 
                 FileIcon {
-                    readonly property int iconDim: Math.max(40, Math.round(grid.targetCell * 0.52))
+                    readonly property int iconDim: Math.max(40, Math.round(grid.targetCell * 0.68))
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: iconDim
                     height: iconDim
                     kind: tile.kind
                     path: tile.path
+                    stamp: tile.stamp
+                    emblem: tile.emblem
                     isLink: tile.isLink
                     preview: true
+                    lifted: hover.hovered || tileDrop.containsDrag
                 }
                 Label {
                     visible: !tile.isRenaming
                     width: parent.width
                     text: tile.name
                     horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WrapAnywhere
+                    wrapMode: Text.Wrap
                     maximumLineCount: 2
-                    elide: Text.ElideMiddle
+                    elide: Text.ElideRight
                     font.pixelSize: 12
-                    font.weight: tile.selected ? Font.Medium : Font.Normal
                 }
                 Loader {
                     active: tile.isRenaming
                     width: parent.width
                     height: 26
                     z: 5
-                    sourceComponent: Rectangle {
-                        id: tileEditBox
-                        readonly property string err: backend.nameError(tileInput.text, tile.name)
-                        radius: Math.min(4, theme.radius > 0 ? theme.radius : 3)
-                        color: theme.background
-                        border.color: err !== "" ? theme.colors.red : theme.accent
-                        border.width: 1
-                        TextInput {
-                            id: tileInput
-                            objectName: "inlineRenameField"
-                            anchors.fill: parent
-                            anchors.leftMargin: 4
-                            anchors.rightMargin: 4
-                            verticalAlignment: TextInput.AlignVCenter
-                            horizontalAlignment: TextInput.AlignHCenter
-                            color: theme.foreground
-                            selectionColor: theme.accent
-                            selectedTextColor: theme.accentForeground
-                            font.pixelSize: 12
-                            clip: true
-                            selectByMouse: true
-                            text: tile.name
-                            property bool committed: false
-                            property bool hadFocus: false
-                            Component.onCompleted: Qt.callLater(function() {
-                                if (!tileInput)
-                                    return
-                                tileInput.forceActiveFocus()
-                                const dot = tile.name.lastIndexOf(".")
-                                tileInput.select(0, (!tile.isDir && dot > 0) ? dot : tile.name.length)
-                            })
-                            function finish(commit) {
-                                if (committed)
-                                    return
-                                committed = true
-                                if (commit && tileEditBox.err === "" && text.trim() !== tile.name)
-                                    backend.rename(tile.path, text.trim())
-                                root.renameFinished()
-                            }
-                            onAccepted: finish(true)
-                            Keys.onEscapePressed: finish(false)
-                            onActiveFocusChanged: {
-                                if (activeFocus)
-                                    hadFocus = true
-                                else if (hadFocus)
-                                    finish(true)
-                            }
-                        }
+                    sourceComponent: RenameField {
+                        name: tile.name
+                        path: tile.path
+                        isDir: tile.isDir
+                        centered: true
+                        onFinished: root.renameFinished()
                     }
                 }
             }
