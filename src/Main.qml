@@ -148,6 +148,8 @@ ApplicationWindow {
         switch (id) {
         case "goTo": backend.goTo(payload); break
         case "newTab": backend.newTab(); break
+        case "viewList": backend.viewMode = 0; break
+        case "viewIcons": backend.viewMode = 1; break
         case "toggleSplit": backend.splitView = !backend.splitView; break
         case "togglePreview": backend.previewVisible = !backend.previewVisible; break
         case "toggleSidebar": win.toggleSidebar(); break
@@ -454,7 +456,6 @@ ApplicationWindow {
                         Layout.preferredWidth: visible ? Math.min(280, Math.floor(win.width * 0.28)) : 0
                         Layout.fillHeight: true
                         onOpenWithRequested: paths => openWithDialog.show(paths)
-                        onCloseRequested: backend.previewVisible = false
                     }
                     Item { Layout.preferredWidth: 8; visible: !(win.canShowPreview && backend.previewVisible) }
                 }
@@ -736,7 +737,7 @@ ApplicationWindow {
         }
         DriftMenuItem {
             glyph: "rename"
-            text: fileMenu.picked > 1 ? qsTr("Batch rename…") : qsTr("Rename…")
+            text: fileMenu.picked > 1 ? qsTr("Rename together…") : qsTr("Rename")
             shortcutText: "F2"
             visible: !backend.inTrash
             onTriggered: win.startRename()
@@ -744,7 +745,7 @@ ApplicationWindow {
         DriftMenuItem {
             glyph: "trash"
             danger: true
-            text: backend.inTrash ? qsTr("Delete permanently…") : qsTr("Move to trash")
+            text: backend.inTrash ? qsTr("Delete for good…") : qsTr("Move to trash")
             shortcutText: backend.inTrash ? "⇧Del" : "Del"
             onTriggered: win.removeSelected(false)
         }

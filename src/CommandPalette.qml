@@ -1,271 +1,118 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-// Fast keyboard command palette (Ctrl+K) for jumping to places, bookmarks,
-// drives, recent folders, and running app actions.
-Popup {
+// Everything Drift can do and every place it knows, by a few letters of the
+// name (Ctrl+K). A path typed in full can be gone to as well.
+OverlayPanel {
     id: pop
     objectName: "commandPalette"
-    x: Math.round((Overlay.overlay ? Overlay.overlay.width - width : 0) / 2)
-    y: Math.min(64, Overlay.overlay ? Math.max(12, (Overlay.overlay.height - height) / 2) : 64)
-    modal: true
-    focus: true
-    padding: 0
-    width: Math.min(540, Overlay.overlay ? Overlay.overlay.width - 32 : 540)
-    height: Math.min(420, Overlay.overlay ? Overlay.overlay.height - 48 : 420)
-    Material.roundedScale: theme.radius
+    inputName: "commandPaletteInput"
+    glyph: "terminal"
+    hint: qsTr("Go to a folder or run a command")
+    nothing: qsTr("Nothing by that name")
+    foot: qsTr("%Ln results", "", rows.length)
 
     signal actionTriggered(string actionId, var payload)
 
-    property var allEntries: []
-    property var filtered: []
-    property int selectedIndex: 0
+    property var entries: []
 
-    enter: Transition {
-        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 90; easing.type: Easing.OutCubic }
-    }
-    exit: Transition {
-        NumberAnimation { property: "opacity"; to: 0; duration: 70; easing.type: Easing.InCubic }
-    }
-    background: Rectangle {
-        color: theme.elevated
-        border.color: theme.line
-        border.width: 1
-        radius: Math.min(8, theme.radius > 0 ? theme.radius : 6)
+    headingFor: index => {
+        if (query.trim() !== "" || index >= rows.length)
+            return ""
+        return index === 0 || rows[index - 1].group !== rows[index].group ? rows[index].group : ""
     }
 
     function openPalette() {
         const list = []
-        // Actions
-        list.push({ title: qsTr("New tab"), group: qsTr("Action"), shortcut: "Ctrl+T", glyph: "tab", id: "newTab" })
-        list.push({ title: qsTr("Toggle split view"), group: qsTr("Action"), shortcut: "F3", glyph: "split", id: "toggleSplit" })
-        list.push({ title: qsTr("Toggle inspector"), group: qsTr("Action"), shortcut: "Ctrl+I", glyph: "preview", id: "togglePreview" })
-        list.push({ title: qsTr("Toggle sidebar"), group: qsTr("Action"), shortcut: "Ctrl+B", glyph: "sidebar", id: "toggleSidebar" })
-        list.push({ title: qsTr("Search subfolders"), group: qsTr("Action"), shortcut: "Ctrl+⇧F", glyph: "search", id: "recursiveSearch" })
-        list.push({ title: qsTr("New folder"), group: qsTr("Action"), shortcut: "Ctrl+⇧N", glyph: "newFolder", id: "newFolder" })
-        list.push({ title: qsTr("New file"), group: qsTr("Action"), shortcut: "Ctrl+Alt+N", glyph: "newFile", id: "newFile" })
-        list.push({ title: qsTr("Open terminal here"), group: qsTr("Action"), shortcut: "F4", glyph: "terminal", id: "openTerminal" })
-        list.push({ title: qsTr("Show or hide hidden files"), group: qsTr("Action"), shortcut: "Ctrl+H", glyph: "eye", id: "toggleHidden" })
-        list.push({ title: qsTr("Pin or unpin folder"), group: qsTr("Action"), shortcut: "Ctrl+D", glyph: "bookmark", id: "toggleBookmark" })
+        const home = backend.placePath("home")
+        const tidy = path => path === home ? "~" : (path.startsWith(home + "/") ? "~" + path.slice(home.length) : path)
+        const place = (title, path, glyph, group) => list.push({ title: title, subtitle: tidy(path), group: group, glyph: glyph, id: "goTo", payload: path })
+        const nameOf = path => path === "/" ? "/" : path.split("/").pop()
+
+        for (const path of backend.recentPaths.slice(0, 6))
+            if (path !== backend.activePath)
+                place(nameOf(path), path, "folder", qsTr("Recent"))
+        for (const pin of backend.bookmarks)
+            place(pin.name, pin.path, "bookmark", qsTr("Places"))
+        const homes = [["home", qsTr("Home"), "home"], ["desktop", qsTr("Desktop"), "desktop"], ["documents", qsTr("Documents"), "text"],
+                       ["downloads", qsTr("Downloads"), "download"], ["pictures", qsTr("Pictures"), "image"],
+                       ["music", qsTr("Music"), "audio"], ["videos", qsTr("Videos"), "video"], ["trash", qsTr("Trash"), "trash"]]
+        for (const [id, title, glyph] of homes)
+            if (backend.placePath(id) !== "")
+                place(title, backend.placePath(id), glyph, qsTr("Places"))
+        for (const drive of backend.drives.mountedDrives())
+            place(drive.name, drive.path, "drive", qsTr("Drives"))
+        for (const mount of backend.drives.networkMounts)
+            place(mount.name, mount.path, "network", qsTr("Network"))
+
+        const act = (id, title, keys, glyph) => list.push({ title: title, group: qsTr("Commands"), shortcut: keys, glyph: glyph, id: id })
+        act("newTab", qsTr("New tab"), "Ctrl+T", "tab")
+        act("newFolder", qsTr("New folder"), "Ctrl+Shift+N", "newFolder")
+        act("newFile", qsTr("New file"), "Ctrl+Alt+N", "newFile")
+        act("recursiveSearch", qsTr("Search subfolders"), "Ctrl+Shift+F", "search")
+        act("viewList", qsTr("View as list"), "Ctrl+1", "list")
+        act("viewIcons", qsTr("View as icons"), "Ctrl+2", "grid")
+        act("toggleSplit", qsTr("Split view"), "F3", "split")
+        act("togglePreview", qsTr("Inspector"), "Ctrl+I", "preview")
+        act("toggleSidebar", qsTr("Sidebar"), "Ctrl+B", "sidebar")
+        act("toggleHidden", qsTr("Show hidden files"), "Ctrl+H", "eye")
+        act("toggleBookmark", qsTr("Pin or unpin folder"), "Ctrl+D", "bookmark")
+        act("openTerminal", qsTr("Open terminal here"), "F4", "terminal")
         if (backend.canUndo)
-            list.push({ title: qsTr("Undo"), group: qsTr("Action"), shortcut: "Ctrl+Z", glyph: "undo", id: "undo" })
+            act("undo", qsTr("Undo"), "Ctrl+Z", "undo")
         if (backend.canRedo)
-            list.push({ title: qsTr("Redo"), group: qsTr("Action"), shortcut: "Ctrl+⇧Z", glyph: "redo", id: "redo" })
-        list.push({ title: qsTr("Keyboard shortcuts"), group: qsTr("Action"), shortcut: "F1", glyph: "keyboard", id: "help" })
+            act("redo", qsTr("Redo"), "Ctrl+Shift+Z", "redo")
+        act("help", qsTr("Keyboard shortcuts"), "F1", "keyboard")
 
-        // Places
-        const placeDefs = [
-            { id: "home", name: qsTr("Home"), glyph: "home" },
-            { id: "desktop", name: qsTr("Desktop"), glyph: "desktop" },
-            { id: "documents", name: qsTr("Documents"), glyph: "text" },
-            { id: "downloads", name: qsTr("Downloads"), glyph: "download" },
-            { id: "pictures", name: qsTr("Pictures"), glyph: "image" },
-            { id: "music", name: qsTr("Music"), glyph: "audio" },
-            { id: "videos", name: qsTr("Videos"), glyph: "video" },
-            { id: "trash", name: qsTr("Trash"), glyph: "trash" }
-        ]
-        for (let i = 0; i < placeDefs.length; ++i) {
-            const p = backend.placePath(placeDefs[i].id)
-            if (p !== "")
-                list.push({ title: placeDefs[i].name, subtitle: p, group: qsTr("Places"), glyph: placeDefs[i].glyph, id: "goTo", payload: p })
-        }
-
-        // Bookmarks
-        const bms = backend.bookmarks
-        for (let i = 0; i < bms.length; ++i)
-            list.push({ title: bms[i].name, subtitle: bms[i].path, group: qsTr("Bookmarks"), glyph: "bookmark", id: "goTo", payload: bms[i].path })
-
-        // Mounted drives & network mounts
-        const drives = backend.drives.mountedDrives()
-        for (let i = 0; i < drives.length; ++i)
-            list.push({ title: drives[i].name, subtitle: drives[i].path, group: qsTr("Drives"), glyph: "drive", id: "goTo", payload: drives[i].path })
-        const nets = backend.drives.networkMounts
-        for (let i = 0; i < nets.length; ++i)
-            list.push({ title: nets[i].name, subtitle: nets[i].path, group: qsTr("Network"), glyph: "network", id: "goTo", payload: nets[i].path })
-
-        // Recent folders
-        const recents = backend.recentPaths
-        for (let i = 0; i < recents.length; ++i) {
-            const rp = recents[i]
-            const name = rp === "/" ? "/" : rp.split("/").pop()
-            list.push({ title: name, subtitle: rp, group: qsTr("Recent"), glyph: "folder", id: "goTo", payload: rp })
-        }
-
-        allEntries = list
-        input.text = ""
-        applyFilter()
+        entries = list
+        query = ""
+        refresh()
         open()
         input.forceActiveFocus()
     }
 
-    function applyFilter() {
-        const q = input.text.trim().toLowerCase()
-        if (q === "") {
-            filtered = allEntries
-        } else {
-            const parts = q.split(/\s+/)
-            filtered = allEntries.filter(e => {
-                const hay = (e.title + " " + (e.subtitle || "") + " " + (e.group || "")).toLowerCase()
-                return parts.every(p => hay.indexOf(p) >= 0)
-            })
-        }
-        selectedIndex = filtered.length > 0 ? 0 : -1
+    function refresh() {
+        const found = backend.rankEntries(query, entries, theme.accentInk.toString())
+        const typed = query.trim()
+        if (typed.startsWith("/") || typed.startsWith("~"))
+            found.unshift({ title: typed, marked: "", subtitle: qsTr("Go to this path"), glyph: "forward", id: "goTo", payload: typed })
+        rows = found
+        picked = 0
     }
 
-    function runSelected() {
-        if (selectedIndex < 0 || selectedIndex >= filtered.length)
-            return
-        const entry = filtered[selectedIndex]
+    onEdited: refresh()
+    onTaken: index => {
+        const entry = rows[index]
         close()
         actionTriggered(entry.id, entry.payload)
     }
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 0
-        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
-        LayoutMirroring.childrenInherit: true
-
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 46
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 12
-                spacing: 10
-                Glyph {
-                    Layout.preferredWidth: 16
-                    Layout.preferredHeight: 16
-                    name: "command"
-                    color: theme.accent
-                }
-                TextInput {
-                    id: input
-                    objectName: "commandPaletteInput"
-                    Layout.fillWidth: true
-                    color: theme.foreground
-                    selectionColor: theme.accent
-                    selectedTextColor: theme.accentForeground
-                    font.pixelSize: 14
-                    clip: true
-                    selectByMouse: true
-                    onTextChanged: pop.applyFilter()
-                    onAccepted: pop.runSelected()
-                    Keys.onEscapePressed: pop.close()
-                    Keys.onDownPressed: {
-                        if (pop.filtered.length > 0) {
-                            pop.selectedIndex = (pop.selectedIndex + 1) % pop.filtered.length
-                            cmdList.positionViewAtIndex(pop.selectedIndex, ListView.Contain)
-                        }
-                    }
-                    Keys.onUpPressed: {
-                        if (pop.filtered.length > 0) {
-                            pop.selectedIndex = (pop.selectedIndex - 1 + pop.filtered.length) % pop.filtered.length
-                            cmdList.positionViewAtIndex(pop.selectedIndex, ListView.Contain)
-                        }
-                    }
-                    Label {
-                        visible: !parent.text
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Jump to folder or run command…")
-                        color: theme.dim
-                        font: parent.font
-                    }
-                }
-            }
-            Rectangle {
-                anchors.bottom: parent.bottom
-                width: parent.width
-                height: 1
-                color: theme.line
-            }
+    row: PanelRow {
+        id: line
+        Glyph {
+            Layout.preferredWidth: 16
+            Layout.preferredHeight: 16
+            name: line.entry.glyph || "command"
+            color: theme.dim
         }
-
-        SmoothScroller { id: cmdScroller; view: cmdList }
-
-        ListView {
-            id: cmdList
+        Label {
+            text: line.entry.marked || line.entry.title || ""
+            textFormat: line.entry.marked ? Text.StyledText : Text.PlainText
+            font.pixelSize: 13
+            elide: Text.ElideRight
+            Layout.maximumWidth: line.width * 0.6
+        }
+        Label {
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.margins: 6
-            clip: true
-            interactive: false
-            boundsBehavior: Flickable.StopAtBounds
-            model: pop.filtered
-            currentIndex: pop.selectedIndex
-            spacing: 2
-            ScrollBar.vertical: DriftScrollBar {}
-
-            WheelHandler {
-                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                onWheel: event => cmdScroller.wheel(event)
-            }
-
-            delegate: Rectangle {
-                id: cmdRow
-                required property int index
-                required property var modelData
-                readonly property bool picked: index === pop.selectedIndex
-                width: ListView.view.width
-                height: modelData.subtitle ? 40 : 32
-                radius: Math.min(5, theme.radius > 0 ? theme.radius : 4)
-                color: picked ? theme.selected : (cmdHov.hovered ? theme.hover : "transparent")
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
-                    spacing: 10
-                    Glyph {
-                        Layout.preferredWidth: 15
-                        Layout.preferredHeight: 15
-                        name: cmdRow.modelData.glyph || "command"
-                        color: cmdRow.picked ? theme.accent : theme.dim
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 0
-                        Label {
-                            Layout.fillWidth: true
-                            text: cmdRow.modelData.title
-                            font.pixelSize: 13
-                            font.weight: cmdRow.picked ? Font.DemiBold : Font.Normal
-                            elide: Text.ElideRight
-                        }
-                        Label {
-                            visible: !!cmdRow.modelData.subtitle
-                            Layout.fillWidth: true
-                            text: cmdRow.modelData.subtitle || ""
-                            font.family: theme.monoFont
-                            font.pixelSize: 10
-                            color: theme.dim
-                            elide: Text.ElideLeft
-                        }
-                    }
-                    Label {
-                        visible: !!cmdRow.modelData.shortcut
-                        text: cmdRow.modelData.shortcut || ""
-                        font.family: theme.monoFont
-                        font.pixelSize: 11
-                        color: theme.dim
-                    }
-                    Label {
-                        visible: !cmdRow.modelData.shortcut && !!cmdRow.modelData.group
-                        text: cmdRow.modelData.group || ""
-                        font.pixelSize: 11
-                        color: theme.dim
-                    }
-                }
-                HoverHandler { id: cmdHov }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: { pop.selectedIndex = cmdRow.index; pop.runSelected() }
-                }
-            }
+            text: line.entry.subtitle || ""
+            font.pixelSize: 12
+            color: theme.dim
+            elide: Text.ElideMiddle
+        }
+        Keycaps {
+            visible: !!line.entry.shortcut
+            keys: line.entry.shortcut || ""
         }
     }
 }
