@@ -266,7 +266,10 @@ private:
     void reloadIfShowing(const QString &dir);
     int beginTransferJob(const QString &label, qint64 totalBytes, std::shared_ptr<std::atomic_bool> cancelFlag);
     void updateTransferJob(int id, qint64 doneBytes, const QString &currentFile);
+    void setTransferTotal(int id, qint64 totalBytes);
     void finishTransferJob(int id);
+    void startTransfer(const QStringList &sources, const QString &target, bool copy, int conflictPolicy, bool pasted);
+    void trashPaths(const QStringList &paths);
     void runJob(std::function<JobResult()> work, std::function<void(const JobResult &)> finished);
     void setBusy(int delta);
     void putOnClipboard(bool cut);

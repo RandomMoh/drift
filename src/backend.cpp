@@ -709,6 +709,17 @@ void Backend::updateTransferJob(int id, qint64 doneBytes, const QString &current
     }
 }
 
+void Backend::setTransferTotal(int id, qint64 totalBytes) {
+    for (ActiveJob &j : m_jobs) {
+        if (j.id == id) {
+            j.totalBytes = totalBytes;
+            j.timer.restart();
+            emit jobsChanged();
+            return;
+        }
+    }
+}
+
 void Backend::finishTransferJob(int id) {
     for (int i = 0; i < m_jobs.size(); ++i) {
         if (m_jobs.at(i).id == id) {
@@ -892,22 +903,40 @@ void Backend::paste(const QString &into, int conflictPolicy) {
     QStringList sources;
     for (const QUrl &url : data->urls())
         if (url.isLocalFile())
-            sources << url.toLocalFile();
+            sources << QDir::cleanPath(url.toLocalFile());
+    const bool cut = data->data(kGnomeCopied).startsWith("cut");
+    startTransfer(sources, QDir::cleanPath(into.isEmpty() ? activePath() : into), !cut, conflictPolicy, true);
+}
+
+void Backend::dropPaths(const QStringList &paths, const QString &targetDir, bool copy, int conflictPolicy) {
+    if (paths.isEmpty() || targetDir.isEmpty())
+        return;
+    const QString target = normalized(targetDir);
+    QStringList sources;
+    for (const QString &raw : paths)
+        sources << normalized(raw);
+    if (target == trashFolder())
+        trashPaths(sources);
+    else if (QFileInfo(target).isDir())
+        startTransfer(sources, target, copy, conflictPolicy, false);
+}
+
+void Backend::startTransfer(const QStringList &sources, const QString &target, bool copy, int conflictPolicy, bool pasted) {
     if (sources.isEmpty())
         return;
-    const bool cut = data->data(kGnomeCopied).startsWith("cut");
-    const QString target = QDir::cleanPath(into.isEmpty() ? activePath() : into);
     const auto policy = static_cast<FileOps::ConflictPolicy>(std::clamp(conflictPolicy, 0, 2));
-
     auto cancelFlag = std::make_shared<std::atomic_bool>(false);
-    qint64 totalBytes = 0;
-    for (const QString &s : sources)
-        totalBytes += QFileInfo(s).isDir() ? 0 : QFileInfo(s).size();
-    const int jobId = beginTransferJob(cut ? tr("Moving items") : tr("Copying items"), totalBytes, cancelFlag);
+    const int jobId = beginTransferJob(copy ? tr("Copying items") : tr("Moving items"), 0, cancelFlag);
 
     runJob(
-        [this, sources, cut, target, policy, cancelFlag, jobId] {
+        [this, sources, target, copy, policy, cancelFlag, jobId] {
             JobResult r;
+            // Know how much there is, folders included, before starting.
+            qint64 total = 0;
+            for (const QString &s : sources)
+                total += FileOps::measurePath(s, cancelFlag.get()).bytes;
+            QMetaObject::invokeMethod(this, [this, jobId, total] { setTransferTotal(jobId, total); }, Qt::QueuedConnection);
+
             qint64 copiedSoFar = 0;
             QElapsedTimer throttle;
             throttle.start();
@@ -916,12 +945,12 @@ void Backend::paste(const QString &into, int conflictPolicy) {
             ctrl.conflict = policy;
             ctrl.onProgress = [&](qint64 delta, const QString &file) {
                 copiedSoFar += delta;
-                if (delta == 0 || throttle.elapsed() >= 70) {
-                    throttle.restart();
-                    QMetaObject::invokeMethod(this, [this, jobId, copiedSoFar, file] {
-                        updateTransferJob(jobId, copiedSoFar, file);
-                    }, Qt::QueuedConnection);
-                }
+                if (throttle.elapsed() < 70)
+                    return;
+                throttle.restart();
+                QMetaObject::invokeMethod(this, [this, jobId, copiedSoFar, file] {
+                    updateTransferJob(jobId, copiedSoFar, file);
+                }, Qt::QueuedConnection);
             };
             for (const QString &source : sources) {
                 if (ctrl.isCancelled()) {
@@ -934,7 +963,7 @@ void Backend::paste(const QString &into, int conflictPolicy) {
                         r.error = QObject::tr("%1 isn't there any more.").arg(info.fileName());
                     continue;
                 }
-                if (cut && QDir::cleanPath(info.absolutePath()) == target) {
+                if (!copy && QDir::cleanPath(info.absolutePath()) == target) {
                     r.created << source;
                     continue;
                 }
@@ -946,169 +975,18 @@ void Backend::paste(const QString &into, int conflictPolicy) {
                 }
                 QString destination = FileOps::joinPath(target, info.fileName());
                 const QFileInfo destInfo(destination);
-                const bool exists = destInfo.exists() || destInfo.isSymLink();
-                if (exists) {
-                    if (policy == FileOps::ConflictPolicy::Skip) {
-                        continue;
-                    } else if (policy == FileOps::ConflictPolicy::Replace && destination != source) {
-                        QString rmErr;
-                        if (!FileOps::removeEntry(destination, &rmErr)) {
-                            if (r.error.isEmpty())
-                                r.error = rmErr;
-                            continue;
-                        }
-                    } else {
-                        destination = FileOps::joinPath(target, FileOps::uniqueName(target, info.fileName(), realDir));
-                    }
-                }
-                QString error;
-                const bool ok = cut ? FileOps::moveEntryWithProgress(source, destination, ctrl, &error)
-                                    : FileOps::copyEntryWithProgress(source, destination, ctrl, &error);
-                if (ok) {
-                    ++r.done;
-                    r.created << destination;
-                    if (cut)
-                        r.movedPairs << qMakePair(source, destination);
-                } else if (ctrl.isCancelled()) {
-                    r.cancelled = true;
-                    break;
-                } else if (r.error.isEmpty()) {
-                    r.error = error;
-                }
-            }
-            return r;
-        },
-        [this, cut, target, jobId, sources](const JobResult &r) {
-            finishTransferJob(jobId);
-            bool pushedUndo = false;
-            if (cut && !r.movedPairs.isEmpty()) {
-                pushUndo({UndoAction::Move, tr("Move"), r.movedPairs});
-                pushedUndo = true;
-            }
-            if (r.cancelled)
-                notify(tr("Transfer cancelled"));
-            else if (!r.error.isEmpty())
-                notify(r.error, true);
-            else if (r.done > 0)
-                notify(tr("%Ln items pasted", "", r.done), false, pushedUndo);
-            if (target == m_path)
-                m_model.selectAfterLoad(r.created);
-            if (m_splitView && target == m_secondaryPath)
-                m_secondaryModel.selectAfterLoad(r.created);
-            reloadIfShowing(target);
-            for (const QString &s : sources)
-                reloadIfShowing(QFileInfo(s).absolutePath());
-            if (cut && r.error.isEmpty() && !r.cancelled)
-                QGuiApplication::clipboard()->clear();
-        });
-}
-
-void Backend::dropPaths(const QStringList &paths, const QString &targetDir, bool copy, int conflictPolicy) {
-    if (paths.isEmpty() || targetDir.isEmpty())
-        return;
-    const QString target = normalized(targetDir);
-    if (target == trashFolder()) {
-        QStringList clean;
-        for (const QString &p : paths)
-            clean << normalized(p);
-        const QString tDir = trashFolder();
-        const QSet<QString> beforeTrash = [&] {
-            const auto list = QDir(tDir).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
-            return QSet<QString>(list.begin(), list.end());
-        }();
-        auto *process = new QProcess(this);
-        setBusy(1);
-        connect(process, &QProcess::finished, this, [this, process, count = int(clean.size()), tDir, beforeTrash](int code) {
-            setBusy(-1);
-            if (code == 0) {
-                QList<QPair<QString, QString>> pairs;
-                for (const QString &name : QDir(tDir).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System))
-                    if (!beforeTrash.contains(name))
-                        pairs << qMakePair(FileOps::joinPath(tDir, name), QString());
-                if (!pairs.isEmpty())
-                    pushUndo({UndoAction::Trash, tr("Move to trash"), pairs});
-                notify(tr("%Ln items moved to the trash", "", count), false, !pairs.isEmpty());
-            } else {
-                notify(tr("Couldn't move to the trash."), true);
-            }
-            process->deleteLater();
-            refresh();
-            refreshFree();
-        });
-        process->start("gio", QStringList{"trash", "--"} + clean);
-        return;
-    }
-    if (!QFileInfo(target).isDir())
-        return;
-    QStringList sources;
-    for (const QString &raw : paths) {
-        const QString p = normalized(raw);
-        if (!p.isEmpty())
-            sources << p;
-    }
-    if (sources.isEmpty())
-        return;
-
-    const auto policy = static_cast<FileOps::ConflictPolicy>(std::clamp(conflictPolicy, 0, 2));
-    auto cancelFlag = std::make_shared<std::atomic_bool>(false);
-    qint64 totalBytes = 0;
-    for (const QString &s : sources)
-        totalBytes += QFileInfo(s).isDir() ? 0 : QFileInfo(s).size();
-    const int jobId = beginTransferJob(copy ? tr("Copying items") : tr("Moving items"), totalBytes, cancelFlag);
-
-    runJob(
-        [this, sources, target, copy, policy, cancelFlag, jobId] {
-            JobResult r;
-            qint64 copiedSoFar = 0;
-            QElapsedTimer throttle;
-            throttle.start();
-            FileOps::TransferControl ctrl;
-            ctrl.cancelled = cancelFlag.get();
-            ctrl.conflict = policy;
-            ctrl.onProgress = [&](qint64 delta, const QString &file) {
-                copiedSoFar += delta;
-                if (delta == 0 || throttle.elapsed() >= 70) {
-                    throttle.restart();
-                    QMetaObject::invokeMethod(this, [this, jobId, copiedSoFar, file] {
-                        updateTransferJob(jobId, copiedSoFar, file);
-                    }, Qt::QueuedConnection);
-                }
-            };
-            for (const QString &source : sources) {
-                if (ctrl.isCancelled()) {
-                    r.cancelled = true;
-                    break;
-                }
-                const QFileInfo info(source);
-                if (!info.exists() && !info.isSymLink())
-                    continue;
-                if (!copy && QDir::cleanPath(info.absolutePath()) == target)
-                    continue;
-                const bool realDir = info.isDir() && !info.isSymLink();
-                if (realDir && (target == source || target.startsWith(source + '/'))) {
-                    if (r.error.isEmpty())
-                        r.error = QObject::tr("A folder can't be put inside itself.");
-                    continue;
-                }
-                QString destination = FileOps::joinPath(target, info.fileName());
-                const QFileInfo destInfo(destination);
+                bool replace = false;
                 if (destInfo.exists() || destInfo.isSymLink()) {
-                    if (policy == FileOps::ConflictPolicy::Skip) {
+                    if (policy == FileOps::ConflictPolicy::Skip)
                         continue;
-                    } else if (policy == FileOps::ConflictPolicy::Replace && destination != source) {
-                        QString rmErr;
-                        if (!FileOps::removeEntry(destination, &rmErr)) {
-                            if (r.error.isEmpty())
-                                r.error = rmErr;
-                            continue;
-                        }
-                    } else {
+                    replace = policy == FileOps::ConflictPolicy::Replace && destination != source;
+                    if (!replace)
                         destination = FileOps::joinPath(target, FileOps::uniqueName(target, info.fileName(), realDir));
-                    }
                 }
                 QString error;
-                const bool ok = copy ? FileOps::copyEntryWithProgress(source, destination, ctrl, &error)
-                                     : FileOps::moveEntryWithProgress(source, destination, ctrl, &error);
+                const bool ok = replace ? FileOps::replaceEntryWithProgress(source, destination, !copy, ctrl, &error)
+                                : copy  ? FileOps::copyEntryWithProgress(source, destination, ctrl, &error)
+                                        : FileOps::moveEntryWithProgress(source, destination, ctrl, &error);
                 if (ok) {
                     ++r.done;
                     r.created << destination;
@@ -1123,19 +1001,19 @@ void Backend::dropPaths(const QStringList &paths, const QString &targetDir, bool
             }
             return r;
         },
-        [this, target, copy, jobId, sources](const JobResult &r) {
+        [this, target, copy, pasted, jobId, sources](const JobResult &r) {
             finishTransferJob(jobId);
-            bool pushedUndo = false;
-            if (!copy && !r.movedPairs.isEmpty()) {
+            const bool undoable = !r.movedPairs.isEmpty();
+            if (undoable)
                 pushUndo({UndoAction::Move, tr("Move"), r.movedPairs});
-                pushedUndo = true;
-            }
             if (r.cancelled)
                 notify(tr("Transfer cancelled"));
             else if (!r.error.isEmpty())
                 notify(r.error, true);
             else if (r.done > 0)
-                notify(copy ? tr("%Ln items copied", "", r.done) : tr("%Ln items moved", "", r.done), false, pushedUndo);
+                notify(pasted ? tr("%Ln items pasted", "", r.done)
+                       : copy ? tr("%Ln items copied", "", r.done)
+                              : tr("%Ln items moved", "", r.done), false, undoable);
             if (target == m_path)
                 m_model.selectAfterLoad(r.created);
             if (m_splitView && target == m_secondaryPath)
@@ -1143,6 +1021,8 @@ void Backend::dropPaths(const QStringList &paths, const QString &targetDir, bool
             reloadIfShowing(target);
             for (const QString &s : sources)
                 reloadIfShowing(QFileInfo(s).absolutePath());
+            if (pasted && !copy && r.error.isEmpty() && !r.cancelled)
+                QGuiApplication::clipboard()->clear();
         });
 }
 
@@ -1200,7 +1080,10 @@ void Backend::duplicateSelected() {
 // Removing, Trash & Undo/Redo
 
 void Backend::trashSelected() {
-    const QStringList paths = activeModel()->selectedPaths();
+    trashPaths(activeModel()->selectedPaths());
+}
+
+void Backend::trashPaths(const QStringList &paths) {
     if (paths.isEmpty())
         return;
     const QString tDir = trashFolder();
@@ -1343,9 +1226,9 @@ void Backend::undoLastAction() {
                     activeModel()->selectAfterLoad(r.created);
                     refresh();
                     notify(tr("Undid %1").arg(act.label.toLower()));
-                } else if (!r.error.isEmpty()) {
-                    notify(r.error, true);
                 }
+                if (!r.error.isEmpty())
+                    notify(r.error, true);
             });
         return;
     }
@@ -1353,35 +1236,39 @@ void Backend::undoLastAction() {
     if (act.kind == UndoAction::Rename) {
         QList<QPair<QString, QString>> reversed;
         QStringList restored;
+        for (const auto &p : act.pairs) {
+            reversed << qMakePair(p.second, p.first);
+            restored << p.first;
+        }
         QString err;
-        for (int i = act.pairs.size() - 1; i >= 0; --i) {
-            const QString &orig = act.pairs.at(i).first;
-            const QString &curr = act.pairs.at(i).second;
-            if (!QFileInfo::exists(curr) && !QFileInfo(curr).isSymLink())
-                continue;
-            QDir().mkpath(QFileInfo(orig).absolutePath());
-            if (FileOps::moveEntry(curr, orig, &err)) {
-                reversed.prepend(qMakePair(orig, curr));
-                restored << orig;
-            }
-        }
-        if (!reversed.isEmpty()) {
-            m_redoStack << UndoAction{act.kind, act.label, reversed};
+        if (!FileOps::renameAll(reversed, &err)) {
+            // Nothing moved, so it can be tried again once the name is free.
+            m_undoStack << act;
             emit undoChanged();
-            activeModel()->selectAfterLoad(restored);
-            refresh();
-            notify(tr("Undid %1").arg(act.label.toLower()));
-        } else if (!err.isEmpty()) {
             notify(err, true);
+            return;
         }
+        m_redoStack << act;
+        emit undoChanged();
+        activeModel()->selectAfterLoad(restored);
+        refresh();
+        notify(tr("Undid %1").arg(act.label.toLower()));
         return;
     }
 
     if (act.kind == UndoAction::NewFolder || act.kind == UndoAction::NewFile) {
-        QString err;
+        // Only what is still as empty as it was made goes away. Anything put
+        // in it since is the user's, and undo is not a way to delete that.
         for (const auto &p : act.pairs) {
-            if (QFileInfo::exists(p.first))
-                FileOps::removeEntry(p.first, &err);
+            const QFileInfo made(p.first);
+            if (!made.exists())
+                continue;
+            const bool gone = act.kind == UndoAction::NewFolder ? QDir().rmdir(p.first)
+                                                                : made.size() == 0 && QFile::remove(p.first);
+            if (!gone) {
+                notify(tr("%1 isn't empty any more, so it was kept").arg(made.fileName()), true);
+                return;
+            }
         }
         m_redoStack << act;
         emit undoChanged();
@@ -1429,26 +1316,21 @@ void Backend::redoLastAction() {
     }
 
     if (act.kind == UndoAction::Rename) {
-        QList<QPair<QString, QString>> donePairs;
         QStringList created;
+        for (const auto &p : act.pairs)
+            created << p.second;
         QString err;
-        for (const auto &p : act.pairs) {
-            if (!QFileInfo::exists(p.first) && !QFileInfo(p.first).isSymLink())
-                continue;
-            if (FileOps::moveEntry(p.first, p.second, &err)) {
-                donePairs << p;
-                created << p.second;
-            }
-        }
-        if (!donePairs.isEmpty()) {
-            m_undoStack << UndoAction{act.kind, act.label, donePairs};
+        if (!FileOps::renameAll(act.pairs, &err)) {
+            m_redoStack << act;
             emit undoChanged();
-            activeModel()->selectAfterLoad(created);
-            refresh();
-            notify(tr("Redid %1").arg(act.label.toLower()));
-        } else if (!err.isEmpty()) {
             notify(err, true);
+            return;
         }
+        m_undoStack << act;
+        emit undoChanged();
+        activeModel()->selectAfterLoad(created);
+        refresh();
+        notify(tr("Redid %1").arg(act.label.toLower()));
         return;
     }
 
@@ -1640,9 +1522,10 @@ QString Backend::rename(const QString &path, const QString &newName) {
     if (name == info.fileName())
         return {};
     const QString destination = FileOps::joinPath(info.absolutePath(), name);
-    if (!QDir().rename(path, destination)) {
-        notify(tr("Couldn't rename it. You may not have permission."), true);
-        return tr("Couldn't rename it. You may not have permission.");
+    QString renameError;
+    if (!FileOps::renameAll({{path, destination}}, &renameError)) {
+        notify(renameError, true);
+        return renameError;
     }
     pushUndo({UndoAction::Rename, tr("Rename"), {{path, destination}}});
     activeModel()->selectAfterLoad({destination});
@@ -1690,38 +1573,27 @@ QString Backend::applyBatchRename(const QStringList &paths, const QString &findT
         if (v.toMap().value("conflict").toBool())
             return tr("Resolve name conflicts before renaming.");
     }
-    // Two-phase rename via unique temporary names prevents cycle/swap collisions.
-    struct Step { QString orig, temp, dest; };
-    QList<Step> steps;
-    const qint64 stamp = QDateTime::currentMSecsSinceEpoch();
-    for (int i = 0; i < plan.size(); ++i) {
-        const QVariantMap row = plan.at(i).toMap();
-        if (!row.value("changed").toBool())
-            continue;
-        const QString orig = row.value("path").toString();
-        const QString dir = QFileInfo(orig).absolutePath();
-        const QString dest = FileOps::joinPath(dir, row.value("after").toString());
-        const QString tmp = FileOps::joinPath(dir, QStringLiteral(".drift-rename-%1-%2").arg(stamp).arg(i));
-        steps << Step{orig, tmp, dest};
-    }
-    if (steps.isEmpty())
-        return {};
-    for (const Step &s : steps) {
-        if (!QDir().rename(s.orig, s.temp)) {
-            notify(tr("Couldn't rename it. You may not have permission."), true);
-            return tr("Couldn't rename it. You may not have permission.");
-        }
-    }
     QList<QPair<QString, QString>> pairs;
     QStringList renamedPaths;
-    for (const Step &s : steps) {
-        QDir().rename(s.temp, s.dest);
-        pairs << qMakePair(s.orig, s.dest);
-        renamedPaths << s.dest;
+    for (const QVariant &v : plan) {
+        const QVariantMap row = v.toMap();
+        if (!row.value("changed").toBool())
+            continue;
+        const QString from = row.value("path").toString();
+        const QString to = FileOps::joinPath(QFileInfo(from).absolutePath(), row.value("after").toString());
+        pairs << qMakePair(from, to);
+        renamedPaths << to;
+    }
+    if (pairs.isEmpty())
+        return {};
+    QString err;
+    if (!FileOps::renameAll(pairs, &err)) {
+        notify(err, true);
+        return err;
     }
     pushUndo({UndoAction::Rename, tr("Batch rename"), pairs});
     activeModel()->selectAfterLoad(renamedPaths);
-    reloadIfShowing(QFileInfo(steps.first().dest).absolutePath());
+    reloadIfShowing(QFileInfo(renamedPaths.first()).absolutePath());
     notify(tr("%Ln items renamed", "", int(pairs.size())), false, true);
     return {};
 }
