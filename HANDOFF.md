@@ -42,7 +42,7 @@ QML (`src/`, all listed in `resources.qrc`):
 - Views: `FilePane.qml` holds one of `FileList`, `FileGrid` or `SpaceMapView`. Around it are `PlacesPane` (sidebar), `PathBar`, `TabStrip`, `PreviewPane` (inspector) and `Shelf`.
 - Over the window: `QuickLook`, `CommandPalette` and `SearchOverlay` (both on `OverlayPanel` and `PanelRow`), `HelpSheet`, `JobsPopup`, `Toast`.
 - Dialogs: `NameDialog`, `BatchRenameDialog`, `PropertiesDialog`, `OpenWithDialog` and the questions in `Main.qml`, all on `DriftDialog`.
-- Controls: `DriftButton`, `DriftField`, `DriftCheck`, `DriftSlider`, `DriftMenu`, `DriftTip`, `IconButton`, `SegmentedSwitch`, `Stepper`, `Keycaps`, `Spinner`, `LevelBar`, `MakeupBar`, `FactList`, `MarkRow`. Use these rather than Material's own.
+- Controls: `DriftButton`, `DriftField`, `DriftCheck`, `DriftSlider`, `DriftMenu`, `DriftTip`, `IconButton`, `SegmentedSwitch`, `Stepper`, `Keycaps`, `Spinner`, `LevelBar`, `MakeupBar`, `FactList`, `MarkRow`, `RenameField`, `DriftScrollBar`, `EmptyState`. `SmoothScroller` glides the wheel and `BandHandler` selects by dragging. Use these rather than Material's own.
 - Drawn things: `Glyph` (line icons), `FileIcon` (folders and sheets).
 
 The look: a drawer of files. One neutral ramp, one accent used rarely, hairlines instead of shadows. The thin level bar always means "how much of the whole". Color belongs to files, not to buttons.
