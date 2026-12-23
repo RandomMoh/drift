@@ -8,12 +8,14 @@ Slider {
     implicitHeight: 20
     padding: 0
     HoverHandler { cursorShape: Qt.PointingHandCursor }
-    background: LevelBar {
-        x: 0
-        y: (root.height - height) / 2
-        width: root.width
-        value: root.position
-        color: theme.dim
+    // The control stretches its background, so the bar sits inside one.
+    background: Item {
+        LevelBar {
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            value: root.position
+            color: theme.dim
+        }
     }
     handle: Rectangle {
         x: root.visualPosition * (root.width - width)
