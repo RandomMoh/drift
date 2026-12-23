@@ -10,9 +10,12 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <csignal>
 #include <filesystem>
+#include <sys/resource.h>
 
 #include "backend.h"
 #include "desktopapps.h"
@@ -233,6 +236,131 @@ private slots:
         QCOMPARE(QString::fromStdString(std::filesystem::read_symlink(
                      std::filesystem::path((dir.path() + "/rel-copy.lnk").toStdString())).string()),
                  QString("target.txt"));
+    }
+
+    void transfersNeverLoseAFile() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"src/", "dst/", "src/tree/", "src/tree/one"});
+        const auto read = [](const QString &path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>");
+        };
+        write(dir.path() + "/src/a", "new");
+        write(dir.path() + "/dst/a", "old");
+        QString error;
+
+        // Nothing lands on top of what is already there.
+        QVERIFY(!FileOps::copyEntry(dir.path() + "/src/a", dir.path() + "/dst/a", &error));
+        QVERIFY(!FileOps::moveEntry(dir.path() + "/src/a", dir.path() + "/dst/a", &error));
+        QCOMPARE(read(dir.path() + "/dst/a"), QByteArray("old"));
+        QCOMPARE(read(dir.path() + "/src/a"), QByteArray("new"));
+
+        // A replace that can't finish puts the old one back.
+        QFile::setPermissions(dir.path() + "/src/a", {});
+        QVERIFY(!FileOps::replaceEntryWithProgress(dir.path() + "/src/a", dir.path() + "/dst/a", false, {}, &error));
+        QCOMPARE(read(dir.path() + "/dst/a"), QByteArray("old"));
+        QFile::setPermissions(dir.path() + "/src/a", QFile::ReadOwner | QFile::WriteOwner);
+
+        // So does one that is cancelled partway.
+        write(dir.path() + "/src/big", QByteArray(900 * 1024, 'n'));
+        write(dir.path() + "/dst/big", "old");
+        std::atomic_bool cancel{false};
+        FileOps::TransferControl ctrl;
+        ctrl.cancelled = &cancel;
+        ctrl.onProgress = [&](qint64 delta, const QString &) { if (delta > 0) cancel = true; };
+        QVERIFY(!FileOps::replaceEntryWithProgress(dir.path() + "/src/big", dir.path() + "/dst/big", false, ctrl, &error));
+        QCOMPARE(read(dir.path() + "/dst/big"), QByteArray("old"));
+
+        QVERIFY2(FileOps::replaceEntryWithProgress(dir.path() + "/src/a", dir.path() + "/dst/a", true, {}, &error), qPrintable(error));
+        QCOMPARE(read(dir.path() + "/dst/a"), QByteArray("new"));
+        QVERIFY(!QFileInfo::exists(dir.path() + "/src/a"));
+
+        // Replacing a folder with something from inside it would lose both.
+        QVERIFY(!FileOps::replaceEntryWithProgress(dir.path() + "/src/tree/one", dir.path() + "/src/tree", true, {}, &error));
+        QVERIFY(QFileInfo::exists(dir.path() + "/src/tree/one"));
+
+        // Nothing hidden is left behind.
+        QCOMPARE(QDir(dir.path() + "/dst").entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList({"a", "big"}));
+
+        // A copy keeps the day the original was changed.
+        const QDateTime then = QDateTime::fromString("2020-02-02T10:00:00", Qt::ISODate);
+        {
+            QFile f(dir.path() + "/src/big");
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QVERIFY(f.setFileTime(then, QFileDevice::FileModificationTime));
+        }
+        QVERIFY(FileOps::copyEntry(dir.path() + "/src/big", dir.path() + "/dst/dated", &error));
+        QCOMPARE(QFileInfo(dir.path() + "/dst/dated").lastModified(), then);
+    }
+
+    void movingToAFullDiskKeepsTheOriginal() {
+        // /dev/shm is another disk on every Linux; the size limit stands in for a full one.
+        QTemporaryDir dir;
+        QTemporaryDir other("/dev/shm/drift-test-XXXXXX");
+        if (!other.isValid() || QStorageInfo(other.path()).device() == QStorageInfo(dir.path()).device())
+            QSKIP("There is no second disk here.");
+        write(dir.path() + "/notes.txt", "precious");
+        rlimit was{};
+        getrlimit(RLIMIT_FSIZE, &was);
+        const auto oldHandler = std::signal(SIGXFSZ, SIG_IGN);
+        rlimit small{3, was.rlim_max};
+        setrlimit(RLIMIT_FSIZE, &small);
+        QString error;
+        const bool moved = FileOps::moveEntry(dir.path() + "/notes.txt", other.path() + "/notes.txt", &error);
+        setrlimit(RLIMIT_FSIZE, &was);
+        std::signal(SIGXFSZ, oldHandler);
+        QVERIFY(!moved);
+        QVERIFY(!error.isEmpty());
+        QVERIFY(!QFileInfo::exists(other.path() + "/notes.txt"));
+        QCOMPARE(QFileInfo(dir.path() + "/notes.txt").size(), 8);
+        QVERIFY2(FileOps::moveEntry(dir.path() + "/notes.txt", other.path() + "/notes.txt", &error), qPrintable(error));
+        QCOMPARE(QFileInfo(other.path() + "/notes.txt").size(), 8);
+        QVERIFY(!QFileInfo::exists(dir.path() + "/notes.txt"));
+    }
+
+    void undoNeverDestroysNewerWork() {
+        QTemporaryDir dir;
+        const auto read = [](const QString &path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>");
+        };
+        QDir().mkpath(dir.path() + "/work");
+        const QString work = dir.path() + "/work";
+        write(work + "/a.txt", "first");
+        Backend backend(dir.filePath("settings.ini"), work, false);
+        QTRY_COMPARE(backend.model()->count(), 1);
+
+        // Another a.txt made since the rename is left alone, and undo still works once it's gone.
+        QVERIFY(backend.rename(work + "/a.txt", "b.txt").isEmpty());
+        write(work + "/a.txt", "second");
+        backend.undoLastAction();
+        QCOMPARE(read(work + "/a.txt"), QByteArray("second"));
+        QCOMPARE(read(work + "/b.txt"), QByteArray("first"));
+        QVERIFY(backend.noticeIsError());
+        QVERIFY(backend.canUndo());
+        QFile::remove(work + "/a.txt");
+        backend.undoLastAction();
+        QCOMPARE(read(work + "/a.txt"), QByteArray("first"));
+
+        // A new folder that has been used isn't deleted by undoing it.
+        QVERIFY(backend.newFolder("used").isEmpty());
+        write(work + "/used/thesis.txt", "work");
+        backend.undoLastAction();
+        QCOMPARE(read(work + "/used/thesis.txt"), QByteArray("work"));
+
+        // Names that trade places come back.
+        write(work + "/1", "one");
+        write(work + "/2", "two");
+        QString error;
+        QVERIFY(FileOps::renameAll({{work + "/1", work + "/2"}, {work + "/2", work + "/1"}}, &error));
+        QCOMPARE(read(work + "/1"), QByteArray("two"));
+        // One that can't be done undoes the others.
+        QVERIFY(!FileOps::renameAll({{work + "/1", work + "/3"}, {work + "/2", work + "/a.txt"}}, &error));
+        QCOMPARE(read(work + "/1"), QByteArray("two"));
+        QCOMPARE(read(work + "/2"), QByteArray("one"));
+        QCOMPARE(read(work + "/a.txt"), QByteArray("first"));
+        QVERIFY(QDir(work).entryList({".drift-*"}, QDir::AllEntries | QDir::Hidden).isEmpty());
     }
 
     void folderModelSortsFiltersAndHides() {
