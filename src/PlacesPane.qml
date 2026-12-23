@@ -38,11 +38,9 @@ Rectangle {
 
     component Heading: Label {
         Layout.leftMargin: 16
-        Layout.topMargin: 12
-        Layout.bottomMargin: 3
-        font.pixelSize: 11
-        font.weight: Font.Medium
-        font.letterSpacing: 0.4
+        Layout.topMargin: 20
+        Layout.bottomMargin: 4
+        font.pixelSize: 12
         color: theme.dim
     }
 
@@ -50,9 +48,11 @@ Rectangle {
         id: row
         property string glyph
         property string label
-        property string subtitle
+        // Said at the end of the line: a drive's size, or what is free on it.
+        property string note
         property string tipText
         property string dropTarget
+        // How full it is, for a drive that is open; the bar shows it.
         property real usage: -1
         property bool current: false
         readonly property bool hovered: hover.hovered
@@ -61,75 +61,85 @@ Rectangle {
         signal middleClicked()
         signal rightClicked(real mx, real my)
 
+        // The plate behind the open place slides to whichever row this is.
+        function claim() {
+            if (current)
+                root.currentRow = row
+            else if (root.currentRow === row)
+                root.currentRow = null
+        }
+        onCurrentChanged: claim()
+        Component.onCompleted: claim()
+        Component.onDestruction: if (root.currentRow === row) root.currentRow = null
+
         Layout.fillWidth: true
         Layout.leftMargin: 8
-        Layout.rightMargin: 8
-        Layout.preferredHeight: 34
-        radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
-        color: dropZone.containsDrag ? theme.selected
-             : (current ? "transparent" : (hover.hovered ? theme.hover : "transparent"))
+        Layout.preferredHeight: !visible ? 0 : (usage >= 0 ? 44 : 32)
+        radius: theme.controlRadius
+        color: dropZone.containsDrag ? theme.selected : (hover.hovered && !current ? theme.hover : "transparent")
         border.color: dropZone.containsDrag ? theme.accent : "transparent"
         border.width: 1
-        Behavior on color { ColorAnimation { duration: 90 } }
+        Behavior on color { ColorAnimation { duration: 120 } }
         Accessible.role: Accessible.Button
         Accessible.name: row.label
 
-        ToolTip.visible: hover.hovered && row.tipText !== ""
-        ToolTip.delay: 750
-        ToolTip.text: row.tipText
+        DriftTip { visible: hover.hovered && row.tipText !== ""; text: row.tipText; delay: 800; y: row.height + 4 }
 
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 10
-            anchors.rightMargin: 6
-            spacing: 9
-            Glyph {
-                Layout.preferredWidth: 16
-                Layout.preferredHeight: 16
-                name: row.glyph
-                color: row.current ? theme.accent : (hover.hovered ? theme.foreground : theme.dim)
-                Behavior on color { ColorAnimation { duration: 100 } }
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 1
-                Label {
-                    Layout.fillWidth: true
-                    text: row.label
-                    elide: Text.ElideRight
-                    font.pixelSize: 13
-                    font.weight: row.current ? Font.DemiBold : Font.Normal
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: row.subtitle !== ""
-                    text: row.subtitle
-                    elide: Text.ElideRight
-                    font.family: theme.monoFont
-                    font.pixelSize: 10
-                    color: theme.dim
-                }
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 2
-                    visible: row.usage >= 0
-                    Layout.preferredHeight: 2
-                    radius: 1
-                    color: theme.line
-                    Rectangle {
-                        width: parent.width * Math.max(0, Math.min(1, row.usage))
-                        height: parent.height
-                        radius: parent.radius
-                        color: row.usage > 0.9 ? theme.colors.red : theme.accent
-                    }
-                }
-            }
-            Item {
-                id: slot
-                Layout.preferredWidth: childrenRect.width
-                Layout.preferredHeight: 26
-            }
+        Glyph {
+            id: icon
+            anchors.left: parent.left
+            anchors.leftMargin: 8
+            y: 8
+            width: 16
+            height: 16
+            name: row.glyph
+            color: row.current || hover.hovered ? theme.foreground : theme.dim
+            Behavior on color { ColorAnimation { duration: 120 } }
         }
+        Label {
+            id: words
+            anchors.left: icon.right
+            anchors.leftMargin: 8
+            anchors.right: slot.children.length > 0 && slot.width > 0 ? slot.left : side.left
+            anchors.rightMargin: 8
+            y: 0
+            height: 32
+            verticalAlignment: Text.AlignVCenter
+            text: row.label
+            elide: Text.ElideRight
+            font.pixelSize: 13
+            font.weight: row.current ? Font.Medium : Font.Normal
+        }
+        Label {
+            id: side
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            height: 32
+            width: visible ? implicitWidth : 0
+            visible: row.note !== "" && slot.width === 0
+            verticalAlignment: Text.AlignVCenter
+            text: row.note
+            font.pixelSize: 12
+            font.features: ({ "tnum": 1 })
+            color: theme.dim
+        }
+        Row {
+            id: slot
+            anchors.right: parent.right
+            anchors.rightMargin: 4
+            y: 4
+            height: 24
+        }
+        LevelBar {
+            visible: row.usage >= 0
+            anchors.left: words.left
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            y: 32
+            value: row.usage
+            color: row.usage > 0.9 ? theme.colors.red : theme.accent
+        }
+
         HoverHandler { id: hover }
         MouseArea {
             id: rowMouse
@@ -153,13 +163,10 @@ Rectangle {
             anchors.fill: parent
             enabled: row.dropTarget !== ""
             onDropped: drop => {
-                if (drop.hasUrls && row.dropTarget !== "") {
-                    const urls = []
-                    for (let i = 0; i < drop.urls.length; ++i)
-                        urls.push(drop.urls[i].toString())
-                    backend.dropPaths(urls, row.dropTarget, drop.proposedAction === Qt.CopyAction)
-                    drop.accept()
-                }
+                if (!drop.hasUrls || row.dropTarget === "")
+                    return
+                backend.dropPaths(drop.urls.map(u => u.toString()), row.dropTarget, drop.proposedAction === Qt.CopyAction)
+                drop.accept()
             }
         }
     }
@@ -192,22 +199,16 @@ Rectangle {
             id: pill
             property bool animateMove: false
             x: 8
-            width: column.width - 16
+            width: column.width - 8
             y: root.currentRow ? root.currentRow.y : 0
             height: root.currentRow ? root.currentRow.height : 0
             opacity: root.currentRow ? 1 : 0
-            radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
-            color: theme.selected
-            Behavior on y { enabled: pill.animateMove; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-            Behavior on height { enabled: pill.animateMove; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-            Behavior on opacity { NumberAnimation { duration: 110 } }
-            Rectangle {
-                width: 2
-                height: Math.max(0, parent.height - 12)
-                anchors.verticalCenter: parent.verticalCenter
-                radius: 1
-                color: theme.accent
-            }
+            radius: theme.controlRadius
+            color: theme.light ? theme.background : theme.hover
+            border.width: 1
+            border.color: theme.line
+            Behavior on y { enabled: pill.animateMove; NumberAnimation { duration: 200; easing.type: Easing.BezierSpline; easing.bezierCurve: theme.ease } }
+            Behavior on opacity { NumberAnimation { duration: 120 } }
         }
         Connections {
             target: root
@@ -226,7 +227,7 @@ Rectangle {
             width: parent.width
             spacing: 2
 
-            Heading { text: qsTr("Places") }
+            Heading { text: qsTr("Places"); Layout.topMargin: 4 }
             Repeater {
                 model: root.places
                 delegate: PlaceRow {
@@ -234,7 +235,6 @@ Rectangle {
                     required property var modelData
                     readonly property string target: backend.placePath(modelData.id)
                     visible: target !== ""
-                    Layout.preferredHeight: visible ? 34 : 0
                     glyph: modelData.glyph
                     label: modelData.name
                     dropTarget: target
@@ -258,7 +258,6 @@ Rectangle {
                 delegate: PlaceRow {
                     id: bookmark
                     required property var modelData
-                    Layout.preferredHeight: 34
                     glyph: "bookmark"
                     label: modelData.name
                     tipText: modelData.path
@@ -280,7 +279,7 @@ Rectangle {
                         visible: bookmark.hovered
                         implicitWidth: 24
                         implicitHeight: 24
-                        iconSize: 13
+                        iconSize: 14
                         glyph: "close"
                         tip: qsTr("Unpin from Places")
                         onClicked: backend.removeBookmark(bookmark.modelData.path)
@@ -295,9 +294,8 @@ Rectangle {
                 visible: activeDrop
                 Layout.fillWidth: true
                 Layout.leftMargin: 8
-                Layout.rightMargin: 8
                 Layout.preferredHeight: visible ? 32 : 0
-                radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
+                radius: theme.controlRadius
                 color: pinSlotDrop.containsDrag ? theme.selected : Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.08)
                 border.color: theme.accent
                 border.width: 1
@@ -317,8 +315,7 @@ Rectangle {
                         Layout.fillWidth: true
                         text: qsTr("Drop folder to pin")
                         font.pixelSize: 12
-                        font.weight: Font.Medium
-                        color: theme.accent
+                        color: theme.accentInk
                         elide: Text.ElideRight
                     }
                 }
@@ -333,7 +330,6 @@ Rectangle {
                 id: trashRow
                 readonly property string target: backend.placePath("trash")
                 visible: target !== ""
-                Layout.preferredHeight: visible ? 34 : 0
                 glyph: "trash"
                 label: qsTr("Trash")
                 dropTarget: target
@@ -364,11 +360,9 @@ Rectangle {
                     required property bool mounted
                     required property bool busy
                     required property double used
-                    Layout.preferredHeight: 48
                     glyph: "drive"
                     label: name
-                    // Compact subtitle fits cleanly at default sidebar width; full detail in tooltip.
-                    subtitle: mounted ? qsTr("%1 free").arg(freeText) : sizeText
+                    note: mounted ? qsTr("%1 free").arg(freeText) : sizeText
                     tipText: mounted ? qsTr("%1 free of %2").arg(freeText).arg(sizeText) : sizeText
                     dropTarget: mounted ? mountPath : ""
                     usage: used
@@ -385,17 +379,11 @@ Rectangle {
                     onMiddleClicked: { if (mounted) { backend.newTab(mountPath); root.navigated() } }
                     onRightClicked: (mx, my) => root.itemMenuRequested({ kind: "drive", row: index, path: mountPath, mounted: mounted }, mx, my)
 
-                    BusyIndicator {
-                        visible: drive.busy
-                        running: visible
-                        implicitWidth: 20
-                        implicitHeight: 20
-                        padding: 0
-                    }
+                    Spinner { running: drive.busy; implicitWidth: 24; implicitHeight: 24 }
                     IconButton {
-                        visible: drive.mounted && !drive.busy
-                        implicitWidth: 26
-                        implicitHeight: 26
+                        visible: drive.mounted && !drive.busy && drive.hovered
+                        implicitWidth: 24
+                        implicitHeight: 24
                         iconSize: 14
                         glyph: "eject"
                         tip: qsTr("Unmount")
@@ -410,7 +398,6 @@ Rectangle {
                 delegate: PlaceRow {
                     id: netRow
                     required property var modelData
-                    Layout.preferredHeight: 34
                     glyph: "network"
                     label: modelData.name
                     tipText: modelData.path
@@ -432,7 +419,7 @@ Rectangle {
                         visible: netRow.hovered
                         implicitWidth: 24
                         implicitHeight: 24
-                        iconSize: 13
+                        iconSize: 14
                         glyph: "eject"
                         tip: qsTr("Unmount")
                         onClicked: backend.drives.unmountNetwork(netRow.modelData.path)
