@@ -448,12 +448,31 @@ void Backend::toggleBookmark(const QString &path) {
     if (m_bookmarks.contains(target)) {
         m_bookmarks.removeAll(target);
         saveBookmarks();
-        notify(tr("Removed %1 from bookmarks").arg(folderTitle(target)));
+        notify(tr("Removed %1 from Places").arg(folderTitle(target)));
     } else {
         m_bookmarks << target;
         saveBookmarks();
-        notify(tr("Pinned %1 to sidebar").arg(folderTitle(target)));
+        notify(tr("Pinned %1 to Places").arg(folderTitle(target)));
     }
+}
+
+bool Backend::addBookmarks(const QStringList &paths) {
+    QStringList added;
+    for (const QString &raw : paths) {
+        const QString target = normalized(raw);
+        if (target.isEmpty() || !QFileInfo(target).isDir() || m_bookmarks.contains(target))
+            continue;
+        m_bookmarks << target;
+        added << target;
+    }
+    if (added.isEmpty())
+        return false;
+    saveBookmarks();
+    if (added.size() == 1)
+        notify(tr("Pinned %1 to Places").arg(folderTitle(added.first())));
+    else
+        notify(tr("Pinned %Ln folders to Places", "", int(added.size())));
+    return true;
 }
 
 void Backend::removeBookmark(const QString &path) {

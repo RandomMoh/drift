@@ -20,9 +20,21 @@ Rectangle {
         { id: "downloads", name: qsTr("Downloads"), glyph: "download" },
         { id: "music", name: qsTr("Music"), glyph: "audio" },
         { id: "pictures", name: qsTr("Pictures"), glyph: "image" },
-        { id: "videos", name: qsTr("Videos"), glyph: "video" },
-        { id: "trash", name: qsTr("Trash"), glyph: "trash" }
+        { id: "videos", name: qsTr("Videos"), glyph: "video" }
     ]
+
+    function pinDroppedUrls(drop) {
+        if (!drop.hasUrls)
+            return false
+        const urls = []
+        for (let i = 0; i < drop.urls.length; ++i)
+            urls.push(drop.urls[i].toString())
+        if (backend.addBookmarks(urls)) {
+            drop.accept()
+            return true
+        }
+        return false
+    }
 
     component Heading: Label {
         Layout.leftMargin: 16
@@ -168,6 +180,14 @@ Rectangle {
             onWheel: event => sideScroller.wheel(event)
         }
 
+        // Dropping a folder on empty sidebar space pins it to Places.
+        DropArea {
+            id: sidebarPinDrop
+            anchors.fill: parent
+            z: -2
+            onDropped: drop => root.pinDroppedUrls(drop)
+        }
+
         Rectangle {
             id: pill
             property bool animateMove: false
@@ -233,7 +253,6 @@ Rectangle {
                 }
             }
 
-            Heading { text: qsTr("Bookmarks"); visible: backend.bookmarks.length > 0 }
             Repeater {
                 model: backend.bookmarks
                 delegate: PlaceRow {
@@ -263,10 +282,73 @@ Rectangle {
                         implicitHeight: 24
                         iconSize: 13
                         glyph: "close"
-                        tip: qsTr("Remove bookmark")
+                        tip: qsTr("Unpin from Places")
                         onClicked: backend.removeBookmark(bookmark.modelData.path)
                     }
                 }
+            }
+
+            // Dedicated drop target that wakes up when dragging a folder over the sidebar.
+            Rectangle {
+                id: pinDropSlot
+                readonly property bool activeDrop: sidebarPinDrop.containsDrag || pinSlotDrop.containsDrag
+                visible: activeDrop
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                Layout.preferredHeight: visible ? 32 : 0
+                radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
+                color: pinSlotDrop.containsDrag ? theme.selected : Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.08)
+                border.color: theme.accent
+                border.width: 1
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 8
+                    Glyph {
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                        name: "bookmark"
+                        color: theme.accent
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Drop folder to pin")
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        color: theme.accent
+                        elide: Text.ElideRight
+                    }
+                }
+                DropArea {
+                    id: pinSlotDrop
+                    anchors.fill: parent
+                    onDropped: drop => root.pinDroppedUrls(drop)
+                }
+            }
+
+            PlaceRow {
+                id: trashRow
+                readonly property string target: backend.placePath("trash")
+                visible: target !== ""
+                Layout.preferredHeight: visible ? 34 : 0
+                glyph: "trash"
+                label: qsTr("Trash")
+                dropTarget: target
+                current: backend.activePath === target
+                onCurrentChanged: {
+                    if (current)
+                        root.currentRow = trashRow
+                    else if (root.currentRow === trashRow)
+                        root.currentRow = null
+                }
+                Component.onCompleted: if (current) root.currentRow = trashRow
+                Component.onDestruction: if (root.currentRow === trashRow) root.currentRow = null
+                onClicked: { backend.goTo(target); root.navigated() }
+                onMiddleClicked: { backend.newTab(target); root.navigated() }
+                onRightClicked: (mx, my) => root.itemMenuRequested({ kind: "place", path: target, isTrash: true }, mx, my)
             }
 
             Heading { text: qsTr("Drives"); visible: backend.drives.count > 0 }

@@ -180,8 +180,12 @@
   "Permissions": "Permissions",
   "Pictures": "Pictures",
   "Pin or unpin folder": "Pin or unpin folder",
-  "Pin to sidebar": "Pin to sidebar",
-  "Pinned %1 to sidebar": "Pinned %1 to sidebar",
+  "Pin to Places": "Pin to Places",
+  "Pinned %1 to Places": "Pinned %1 to Places",
+  "Pinned %Ln folders to Places": {
+    "one": "Pinned %Ln folder to Places",
+    "other": "Pinned %Ln folders to Places"
+  },
   "Places": "Places",
   "Prefix": "Prefix",
   "Properties": "Properties",
@@ -191,8 +195,7 @@
   "Redid %1": "Redid %1",
   "Redo": "Redo",
   "Refresh": "Refresh",
-  "Remove bookmark": "Remove bookmark",
-  "Removed %1 from bookmarks": "Removed %1 from bookmarks",
+  "Removed %1 from Places": "Removed %1 from Places",
   "Rename": "Rename",
   "Rename or batch rename": "Rename or batch rename",
   "Rename…": "Rename…",
@@ -253,6 +256,8 @@
   "File name": "File name",
   "Up one folder": "Up one folder",
   "All files": "All files",
+  "Drop folder to pin": "Drop folder to pin",
+  "Unpin from Places": "Unpin from Places",
   "Videos": "Videos",
   "You don't have permission to open this folder.": "You don't have permission to open this folder.",
   "untitled.txt": "untitled.txt"

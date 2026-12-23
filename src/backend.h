@@ -144,6 +144,7 @@ public:
     // Bookmarks.
     Q_INVOKABLE bool isBookmarked(const QString &path) const;
     Q_INVOKABLE void toggleBookmark(const QString &path = {});
+    Q_INVOKABLE bool addBookmarks(const QStringList &paths);
     Q_INVOKABLE void removeBookmark(const QString &path);
 
     // Opening.

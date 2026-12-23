@@ -1432,6 +1432,12 @@ ApplicationWindow {
             onTriggered: backend.openInNewWindow(fileMenu.firstPath)
         }
         DriftMenuItem {
+            glyph: "bookmark"
+            text: fileMenu.pinned ? qsTr("Unpin from Places") : qsTr("Pin to Places")
+            visible: fileMenu.singleFolder && !backend.inTrash
+            onTriggered: backend.toggleBookmark(fileMenu.firstPath)
+        }
+        DriftMenuItem {
             glyph: "more"
             text: qsTr("Open with…")
             visible: !fileMenu.singleFolder
@@ -1476,12 +1482,6 @@ ApplicationWindow {
         DriftMenuItem { glyph: "link"; text: qsTr("Copy path"); shortcutText: "Ctrl+⇧C"; onTriggered: backend.copyPath() }
         DriftMenuSeparator {}
         DriftMenuItem {
-            glyph: "bookmark"
-            text: fileMenu.pinned ? qsTr("Remove bookmark") : qsTr("Pin to sidebar")
-            visible: fileMenu.singleFolder && !backend.inTrash
-            onTriggered: backend.toggleBookmark(fileMenu.firstPath)
-        }
-        DriftMenuItem {
             glyph: "archive"
             text: qsTr("Extract here")
             visible: fileMenu.singleArchive && !backend.inTrash
@@ -1523,7 +1523,7 @@ ApplicationWindow {
         DriftMenuSeparator { visible: !backend.inTrash }
         DriftMenuItem {
             glyph: "bookmark"
-            text: folderMenu.pinned ? qsTr("Remove bookmark") : qsTr("Pin to sidebar")
+            text: folderMenu.pinned ? qsTr("Unpin from Places") : qsTr("Pin to Places")
             shortcutText: "Ctrl+D"
             visible: !backend.inTrash
             onTriggered: backend.toggleBookmark()
@@ -1592,7 +1592,7 @@ ApplicationWindow {
         }
         DriftMenuItem {
             glyph: "close"
-            text: qsTr("Remove bookmark")
+            text: qsTr("Unpin from Places")
             visible: sidebarMenu.t.kind === "bookmark"
             onTriggered: backend.removeBookmark(sidebarMenu.t.path)
         }
