@@ -45,6 +45,7 @@ Column {
                 height: 20
                 Rectangle {
                     id: dot
+                    anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
                     width: 8
                     height: 8
