@@ -187,6 +187,41 @@ QColor Theme::accentForeground() const {
     return luminance(accent()) > .179 ? QColor("black") : QColor("white");
 }
 
+double Theme::contrast(const QColor &a, const QColor &b) {
+    const double x = luminance(a), y = luminance(b);
+    return (std::max(x, y) + .05) / (std::min(x, y) + .05);
+}
+
+QColor Theme::accentInk() const {
+    QColor ink = accent();
+    // Popups are the hardest place it is used on.
+    for (double step = .1; contrast(ink, elevated()) < 4.5 && step <= 1; step += .1)
+        ink = mix(accent(), foreground(), step);
+    return ink;
+}
+
+QVariantMap Theme::kinds() const {
+    return {{"folder", accent()},       {"code", color("blue")},    {"text", color("cyan")},
+            {"image", color("magenta")}, {"audio", color("green")},  {"video", color("orange")},
+            {"archive", color("yellow")}, {"exec", color("green")},  {"file", mix(background(), foreground(), .5)}};
+}
+
+QStringList Theme::markNames() {
+    return {"red", "orange", "yellow", "green", "blue", "purple"};
+}
+
+// A mark has to be told from the next one on every theme, and many themes name
+// two of these with one color, so the hues are fixed and only their depth
+// follows the background.
+QVariantMap Theme::marks() const {
+    static const int hues[] = {4, 27, 46, 128, 212, 274};
+    QVariantMap marks;
+    const QStringList names = markNames();
+    for (int i = 0; i < names.size(); ++i)
+        marks.insert(names.at(i), QColor::fromHsl(hues[i], m_light ? 130 : 125, m_light ? 112 : 148));
+    return marks;
+}
+
 QString Theme::monoFont() const {
     return QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
 }

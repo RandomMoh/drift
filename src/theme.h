@@ -8,6 +8,7 @@
 #include <QProcess>
 #include <QTimer>
 #include <QVariantMap>
+#include <algorithm>
 
 // Follows the Omarchy theme live: its whole palette, whether it is light or
 // dark, and Hyprland's window rounding as radius.
@@ -29,6 +30,25 @@ class Theme : public QObject {
     Q_PROPERTY(QColor dim READ dim NOTIFY changed)
     Q_PROPERTY(bool light READ light NOTIFY changed)
     Q_PROPERTY(int radius READ radius NOTIFY changed)
+    // Corners come in three sizes that nest: a panel, a control inside it, a
+    // small part inside that. Windows without rounding keep a hint of one.
+    Q_PROPERTY(int panelRadius READ panelRadius NOTIFY changed)
+    Q_PROPERTY(int controlRadius READ controlRadius NOTIFY changed)
+    Q_PROPERTY(int smallRadius READ smallRadius NOTIFY changed)
+    // Text a step below the main one, and marks that only need to be made out.
+    Q_PROPERTY(QColor soft READ soft NOTIFY changed)
+    Q_PROPERTY(QColor faint READ faint NOTIFY changed)
+    // The accent, pushed toward the text color until it reads as text itself.
+    Q_PROPERTY(QColor accentInk READ accentInk NOTIFY changed)
+    // Paper that files are drawn on, and the ink on it.
+    Q_PROPERTY(QColor paper READ paper NOTIFY changed)
+    Q_PROPERTY(QColor paperInk READ paperInk NOTIFY changed)
+    // A color for every kind of file ("image", "code", ...).
+    Q_PROPERTY(QVariantMap kinds READ kinds NOTIFY changed)
+    // The colors a person can mark files with, by name.
+    Q_PROPERTY(QVariantMap marks READ marks NOTIFY changed)
+    // One easing for everything that moves, for Easing.BezierSpline.
+    Q_PROPERTY(QList<qreal> ease READ ease CONSTANT)
     Q_PROPERTY(QString monoFont READ monoFont CONSTANT)
 
 public:
@@ -49,10 +69,24 @@ public:
     QColor selected() const { return mix(background(), accent(), m_light ? .18 : .24); }
     QColor line() const { return mix(background(), foreground(), .13); }
     QColor borderSubtle() const { return mix(background(), foreground(), .08); }
-    QColor dim() const { return mix(background(), foreground(), .58); }
+    // Dark text on paper fades faster than light text on a dark ground.
+    QColor dim() const { return mix(background(), foreground(), m_light ? .7 : .58); }
     bool light() const { return m_light; }
     int radius() const { return m_radius; }
+    int panelRadius() const { return m_radius > 0 ? std::min(12, m_radius + 2) : 6; }
+    int controlRadius() const { return m_radius > 0 ? std::min(8, m_radius) : 4; }
+    int smallRadius() const { return std::max(3, controlRadius() - 2); }
+    QColor soft() const { return mix(background(), foreground(), .78); }
+    QColor faint() const { return mix(background(), foreground(), .3); }
+    QColor accentInk() const;
+    QColor paper() const { return m_light ? mix(background(), QColor(Qt::white), .7) : mix(background(), foreground(), .17); }
+    QColor paperInk() const { return mix(paper(), foreground(), .62); }
+    QVariantMap kinds() const;
+    QVariantMap marks() const;
+    static QStringList markNames();
+    QList<qreal> ease() const { return {.22, 1, .36, 1, 1, 1}; }
     QString monoFont() const;
+    static double contrast(const QColor &a, const QColor &b);
 
     struct Palette {
         QHash<QString, QColor> colors;
