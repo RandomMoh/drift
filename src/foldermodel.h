@@ -12,6 +12,8 @@ struct Entry {
     QString name, path, kind, typeText, sizeText;
     // What a folder is for ("download", "branch", ...), drawn on its front.
     QString emblem;
+    // The color a person gave it (see Marks).
+    QString mark;
     bool isDir = false, isLink = false, hidden = false;
     qint64 size = 0;
     // How many entries a folder holds; -1 until counted, or when it isn't worth asking.
@@ -20,7 +22,7 @@ struct Entry {
 
     bool operator==(const Entry &o) const {
         return name == o.name && path == o.path && kind == o.kind && typeText == o.typeText
-               && emblem == o.emblem && items == o.items && isDir == o.isDir && isLink == o.isLink && hidden == o.hidden
+               && emblem == o.emblem && mark == o.mark && items == o.items && isDir == o.isDir && isLink == o.isLink && hidden == o.hidden
                && size == o.size && modified == o.modified;
     }
     bool operator!=(const Entry &o) const { return !(*this == o); }
@@ -44,6 +46,10 @@ class FolderModel : public QAbstractListModel {
     Q_PROPERTY(QString firstSelectedPath READ firstSelectedPath NOTIFY selectionChanged)
     Q_PROPERTY(bool singleSelectedIsDir READ singleSelectedIsDir NOTIFY selectionChanged)
     Q_PROPERTY(bool singleSelectedIsArchive READ singleSelectedIsArchive NOTIFY selectionChanged)
+    // The color all of the selected ones share, or nothing.
+    Q_PROPERTY(QString selectedMark READ selectedMark NOTIFY selectionChanged)
+    // Whether letters being typed are still a name to jump to.
+    Q_PROPERTY(bool typingName READ typingName NOTIFY typingNameChanged)
     Q_PROPERTY(int currentRow READ currentRow NOTIFY currentChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
@@ -76,6 +82,7 @@ public:
         EmblemRole,
         ItemsRole,
         StampRole,
+        MarkRole,
     };
     enum Column { Name, Modified, Size, Type };
     Q_ENUM(Column)
@@ -91,6 +98,10 @@ public:
     int totalCount() const;
     int selectedCount() const { return m_selected.size(); }
     qint64 selectedBytes() const;
+    QString selectedMark() const;
+    // Shows a mark that was just put on these files.
+    void setMark(const QStringList &paths, const QString &mark);
+    bool typingName() const { return !m_typed.isEmpty(); }
     int currentRow() const { return indexOfPath(m_currentPath); }
     bool loading() const { return m_loading; }
     QString error() const { return m_error; }
@@ -150,6 +161,9 @@ signals:
     void countChanged();
     void selectionChanged();
     void currentChanged();
+    void typingNameChanged();
+    // What the folder holds is not what it was at the last read.
+    void contentsChanged();
     void loadingChanged();
     void errorChanged();
     void branchChanged();

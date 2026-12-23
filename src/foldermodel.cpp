@@ -1,5 +1,6 @@
 #include "foldermodel.h"
 #include "kinds.h"
+#include "marks.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -91,6 +92,7 @@ ReadResult readDirectory(const QString &path, quint64 generation) {
         entry.isLink = info.isSymLink();
         entry.hidden = entry.name.startsWith('.') || info.isHidden();
         entry.modified = info.lastModified();
+        entry.mark = Marks::of(entry.path);
         if (entry.isDir) {
             entry.kind = "folder";
             entry.emblem = emblemFor(info);
@@ -187,7 +189,10 @@ FolderModel::FolderModel(QObject *parent) : QAbstractListModel(parent) {
     connect(&m_refresh, &QTimer::timeout, this, &FolderModel::reload);
     m_typedReset.setSingleShot(true);
     m_typedReset.setInterval(900);
-    connect(&m_typedReset, &QTimer::timeout, this, [this] { m_typed.clear(); });
+    connect(&m_typedReset, &QTimer::timeout, this, [this] {
+        m_typed.clear();
+        emit typingNameChanged();
+    });
     // Clear stale rows only if a slow folder (e.g. network mount) takes >120ms to read.
     m_clearTimer.setSingleShot(true);
     m_clearTimer.setInterval(120);
@@ -227,7 +232,8 @@ QHash<int, QByteArray> FolderModel::roleNames() const {
             {CutRole, "cut"},
             {EmblemRole, "emblem"},
             {ItemsRole, "items"},
-            {StampRole, "stamp"}};
+            {StampRole, "stamp"},
+            {MarkRole, "mark"}};
 }
 
 QVariant FolderModel::data(const QModelIndex &index, int role) const {
@@ -249,6 +255,7 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const {
     case CutRole: return m_cutPaths.contains(e.path);
     case EmblemRole: return e.emblem;
     case ItemsRole: return e.items;
+    case MarkRole: return e.mark;
     case StampRole: return QString::number(e.modified.toMSecsSinceEpoch(), 36);
     }
     return {};
@@ -372,9 +379,11 @@ void FolderModel::finishRead() {
     for (const Entry &e : std::as_const(m_all))
         if (e.items >= 0)
             known.insert(e.path, e.items);
-    m_all = result.entries;
-    for (Entry &e : m_all)
+    QList<Entry> fresh = result.entries;
+    for (Entry &e : fresh)
         e.items = known.value(e.path, -1);
+    const bool changed = fresh != m_all;
+    m_all = fresh;
     if (m_error != result.error) {
         m_error = result.error;
         emit errorChanged();
@@ -390,6 +399,8 @@ void FolderModel::finishRead() {
     }
     m_loading = false;
     emit loadingChanged();
+    if (changed)
+        emit contentsChanged();
     countItems();
 }
 
@@ -682,6 +693,33 @@ void FolderModel::clearSelection() {
     setCurrent({});
 }
 
+QString FolderModel::selectedMark() const {
+    QString mark;
+    bool first = true;
+    for (const Entry &e : m_rows) {
+        if (!m_selected.contains(e.path))
+            continue;
+        if (!first && e.mark != mark)
+            return {};
+        mark = e.mark;
+        first = false;
+    }
+    return mark;
+}
+
+void FolderModel::setMark(const QStringList &paths, const QString &mark) {
+    const QSet<QString> touched(paths.begin(), paths.end());
+    for (Entry &e : m_all)
+        if (touched.contains(e.path))
+            e.mark = mark;
+    for (int i = 0; i < m_rows.size(); ++i)
+        if (touched.contains(m_rows.at(i).path)) {
+            m_rows[i].mark = mark;
+            emit dataChanged(index(i), index(i), {MarkRole});
+        }
+    emit selectionChanged();
+}
+
 void FolderModel::selectPaths(const QStringList &paths) {
     QSet<QString> next;
     for (const QString &p : paths)
@@ -699,6 +737,7 @@ void FolderModel::typeAhead(const QString &text) {
         return;
     m_typed += text;
     m_typedReset.start();
+    emit typingNameChanged();
     for (int i = 0; i < m_rows.size(); ++i) {
         if (m_rows.at(i).name.startsWith(m_typed, Qt::CaseInsensitive)) {
             select(i, 0);

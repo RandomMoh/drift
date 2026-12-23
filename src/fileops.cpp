@@ -1,5 +1,6 @@
 #include "fileops.h"
 #include "kinds.h"
+#include "marks.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -170,6 +171,12 @@ MeasureResult measurePath(const QString &path, std::atomic_bool *cancelled) {
 
 namespace {
 
+// A copy keeps the color, as far as the disk it lands on can.
+void carryMark(const QString &source, const QString &target) {
+    if (const QString mark = Marks::of(source); !mark.isEmpty())
+        Marks::set(target, mark);
+}
+
 bool copyTree(const QString &source, const QString &target, const TransferControl &ctrl, QString *error) {
     namespace fs = std::filesystem;
     if (ctrl.isCancelled())
@@ -201,9 +208,13 @@ bool copyTree(const QString &source, const QString &target, const TransferContro
                 return false;
         }
         QFile::setPermissions(target, info.permissions());
+        carryMark(source, target);
         return true;
     }
-    return copyRegularFile(source, target, ctrl, error);
+    if (!copyRegularFile(source, target, ctrl, error))
+        return false;
+    carryMark(source, target);
+    return true;
 }
 
 } // namespace
