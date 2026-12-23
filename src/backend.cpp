@@ -24,6 +24,8 @@
 
 #include "desktopapps.h"
 #include "dragpreview.h"
+#include "fuzzy.h"
+#include "kinds.h"
 
 namespace {
 
@@ -107,6 +109,7 @@ Backend::Backend(const QString &settingsFile, const QString &startPath, bool use
             return;
         m_measuredBytes = res.second.bytes;
         m_measuredItems = res.second.items;
+        m_measuredKinds = Kinds::makeup(res.second.kinds);
         m_measuringSize = false;
         emit folderSizeChanged();
     });
@@ -542,6 +545,10 @@ QString Backend::placePath(const QString &id) const {
         return {};
     const QString path = QStandardPaths::writableLocation(locations.value(id));
     return (path == QDir::homePath() || !QFileInfo(path).isDir()) ? QString() : path;
+}
+
+QVariantList Backend::rankEntries(const QString &typed, const QVariantList &entries, const QString &color) const {
+    return Fuzzy::rank(typed, entries, color);
 }
 
 void Backend::listFolders(const QString &path) {
@@ -1684,6 +1691,7 @@ void Backend::measureFolderSize(const QString &path) {
         m_measuredPath.clear();
         m_measuredBytes = -1;
         m_measuredItems = 0;
+        m_measuredKinds.clear();
         m_measuringSize = false;
         emit folderSizeChanged();
         return;
@@ -1691,6 +1699,7 @@ void Backend::measureFolderSize(const QString &path) {
     m_measuredPath = path;
     m_measuredBytes = -1;
     m_measuredItems = 0;
+    m_measuredKinds.clear();
     m_measuringSize = true;
     auto flag = std::make_shared<std::atomic_bool>(false);
     m_measureCancel = flag;
@@ -1704,7 +1713,7 @@ QVariantMap Backend::properties(const QString &path) const {
     const QFileInfo info(path);
     QVariantMap map;
     map["path"] = path;
-    map["name"] = info.fileName().isEmpty() ? path : info.fileName();
+    map["name"] = folderTitle(path);
     map["location"] = info.absolutePath();
     map["isDir"] = info.isDir();
     map["isExecutable"] = !info.isDir() && info.isExecutable();
@@ -1764,14 +1773,20 @@ void Backend::requestPreview(const QString &path) {
     const QString trashDir = trashFolder();
     const QString trashInfoDir = trashInfoFolder();
 
-    m_previewWatcher.setFuture(QtConcurrent::run([path, kindHint, trashDir, trashInfoDir, gen] {
+    const QString emblem = row >= 0 ? m_model.entryAt(row).emblem : (row2 >= 0 ? m_secondaryModel.entryAt(row2).emblem : QString());
+
+    const QString title = folderTitle(path);
+
+    m_previewWatcher.setFuture(QtConcurrent::run([path, title, kindHint, emblem, trashDir, trashInfoDir, gen] {
         const QFileInfo info(path);
         const QLocale locale;
         QVariantMap map;
         map["path"] = path;
-        map["name"] = info.fileName().isEmpty() ? path : info.fileName();
+        map["name"] = title;
         map["location"] = info.absolutePath();
         map["isDir"] = info.isDir();
+        map["emblem"] = emblem;
+        map["stamp"] = QString::number(info.lastModified().toMSecsSinceEpoch(), 36);
         map["isExecutable"] = !info.isDir() && info.isExecutable();
         QString kind = kindHint;
         if (info.isDir()) {
@@ -1785,14 +1800,14 @@ void Backend::requestPreview(const QString &path) {
             const QMimeType mime = mimes.mimeTypeForFile(info, QMimeDatabase::MatchExtension);
             const QString comment = mime.comment();
             map["type"] = (comment.isEmpty() || comment.compare("unknown", Qt::CaseInsensitive) == 0) ? QObject::tr("File") : comment;
-            map["size"] = locale.formattedDataSize(info.size(), 1, QLocale::DataSizeSIFormat) + " (" + locale.toString(info.size()) + " B)";
+            map["size"] = locale.formattedDataSize(info.size(), 1, QLocale::DataSizeSIFormat) ; 
             if (kind.isEmpty())
                 kind = QStringLiteral("file");
             map["kind"] = kind;
         }
         if (info.isSymLink())
             map["linkTarget"] = info.symLinkTarget();
-        map["modified"] = locale.toString(info.lastModified(), QLocale::LongFormat);
+        map["modified"] = FolderModel::dateText(info.lastModified(), QDateTime::currentDateTime(), locale);
         map["owner"] = info.owner();
         const QFileDevice::Permissions p = info.permissions();
         const struct { QFileDevice::Permission flag; char letter; } bits[] = {

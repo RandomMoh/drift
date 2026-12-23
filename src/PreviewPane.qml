@@ -2,40 +2,32 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Right-hand inspector pane showing image/text previews, metadata, and quick actions.
-Rectangle {
+// The inspector: what the selected file looks like and what is known about
+// it, or what the open folder is made of when nothing is selected.
+Item {
     id: root
     objectName: "previewPane"
-    color: theme.surface
     signal openWithRequested(var paths)
-    signal closeRequested()
 
     readonly property var folder: backend.activeModel
     readonly property int picked: folder.selectedCount
     readonly property string targetPath: picked === 1 ? folder.firstSelectedPath : (picked === 0 ? backend.activePath : "")
     readonly property var info: backend.previewInfo
-    readonly property string totalSizeText: {
-        if (!info.isDir || !info.path)
+    readonly property bool measured: !!info.isDir && !!info.path && backend.measuredPath === info.path
+    readonly property string sizeText: {
+        if (!info.isDir)
+            return info.size || ""
+        if (!measured)
             return ""
-        if (backend.measuredPath === info.path) {
-            if (backend.measuringSize)
-                return qsTr("Calculating…")
-            if (backend.measuredBytes >= 0)
-                return backend.formatSize(backend.measuredBytes) + " (" + qsTr("%Ln items", "", backend.measuredItems) + ")"
-        }
-        return ""
+        return backend.measuringSize ? qsTr("Calculating…")
+                                     : (backend.measuredBytes >= 0 ? backend.formatSize(backend.measuredBytes) : "")
     }
 
     Timer {
         id: previewDebounce
         interval: 60
-        onTriggered: {
-            if (!root.visible)
-                return
-            backend.requestPreview(root.targetPath)
-        }
+        onTriggered: if (root.visible) backend.requestPreview(root.targetPath)
     }
-
     Timer {
         id: measureDebounce
         interval: 140
@@ -44,25 +36,13 @@ Rectangle {
                 backend.measureFolderSize(root.info.path)
         }
     }
-
-    function scheduleRefresh() {
-        if (!visible) {
-            previewDebounce.stop()
-            measureDebounce.stop()
-            return
-        }
-        previewDebounce.restart()
-    }
-
     onVisibleChanged: {
+        previewDebounce.stop()
+        measureDebounce.stop()
         if (visible)
             backend.requestPreview(targetPath)
-        else {
-            previewDebounce.stop()
-            measureDebounce.stop()
-        }
     }
-    onTargetPathChanged: scheduleRefresh()
+    onTargetPathChanged: if (visible) previewDebounce.restart()
     Connections {
         target: backend
         function onPreviewInfoChanged() {
@@ -71,258 +51,156 @@ Rectangle {
         }
     }
 
-    ColumnLayout {
+    SmoothScroller { id: scroller; view: flick }
+    Flickable {
+        id: flick
         anchors.fill: parent
-        spacing: 0
+        contentHeight: content.implicitHeight + 16
+        clip: true
+        interactive: false
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: DriftScrollBar {}
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: event => scroller.wheel(event)
+        }
 
-        // Header
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 36
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 8
-                Label {
-                    Layout.fillWidth: true
-                    text: root.picked > 1 ? qsTr("%Ln selected", "", root.picked) : qsTr("Inspector")
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                    color: theme.dim
-                }
-                IconButton {
-                    implicitWidth: 26
-                    implicitHeight: 26
-                    iconSize: 14
-                    glyph: "close"
-                    tip: qsTr("Close")
-                    onClicked: root.closeRequested()
-                }
+        // Several selected
+        ColumnLayout {
+            visible: root.picked > 1
+            x: 16
+            width: parent.width - 32
+            spacing: 4
+            Label {
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                text: qsTr("%Ln selected", "", root.picked)
+                font.pixelSize: 15
+                font.weight: Font.Medium
             }
-            Rectangle {
-                anchors.bottom: parent.bottom
-                width: parent.width
-                height: 1
-                color: theme.line
+            Label {
+                visible: root.folder.selectedBytes > 0
+                Layout.fillWidth: true
+                text: backend.formatSize(root.folder.selectedBytes)
+                font.pixelSize: 13
+                font.features: ({ "tnum": 1 })
+                color: theme.dim
             }
         }
 
-        SmoothScroller { id: prevScroller; view: prevFlick }
+        // One file, or a folder
+        ColumnLayout {
+            id: content
+            visible: root.picked <= 1 && !!root.info.name
+            x: 16
+            width: parent.width - 32
+            spacing: 16
 
-        // Body
-        Flickable {
-            id: prevFlick
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            contentHeight: contentCol.implicitHeight + 24
-            clip: true
-            interactive: false
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: DriftScrollBar {}
+            // The thing itself
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: root.info.textSnippet ? 216 : (root.info.isImage ? Math.min(width, 216) : 128)
 
-            WheelHandler {
-                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                onWheel: event => prevScroller.wheel(event)
+                Image {
+                    id: shot
+                    visible: !!root.info.isImage
+                    anchors.fill: parent
+                    asynchronous: true
+                    fillMode: Image.PreserveAspectFit
+                    sourceSize: Qt.size(512, 512)
+                    source: root.info.isImage && root.info.path ? backend.thumbSource(root.info.path, root.info.stamp || "") : ""
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: shot.paintedWidth
+                        height: shot.paintedHeight
+                        visible: shot.status === Image.Ready
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.16)
+                    }
+                }
+                Rectangle {
+                    visible: !root.info.isImage && !!root.info.textSnippet
+                    anchors.fill: parent
+                    radius: theme.controlRadius
+                    color: theme.paper
+                    Label {
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        text: root.info.textSnippet || ""
+                        textFormat: Text.PlainText
+                        font.family: theme.monoFont
+                        font.pixelSize: 11
+                        color: theme.light ? theme.paperInk : theme.soft
+                        wrapMode: Text.WrapAnywhere
+                        elide: Text.ElideRight
+                        lineHeight: 1.3
+                    }
+                }
+                FileIcon {
+                    visible: !root.info.isImage && !root.info.textSnippet
+                    anchors.centerIn: parent
+                    width: 112
+                    height: 112
+                    kind: root.info.kind || "file"
+                    path: root.info.path || ""
+                    emblem: root.info.emblem || ""
+                    stamp: root.info.stamp || ""
+                    preview: true
+                }
             }
 
             ColumnLayout {
-                id: contentCol
-                width: parent.width - 28
-                x: 14
-                y: 12
-                spacing: 12
-
-                // Multi-selection summary
-                ColumnLayout {
-                    visible: root.picked > 1
+                Layout.fillWidth: true
+                spacing: 4
+                Label {
                     Layout.fillWidth: true
-                    spacing: 8
-                    Label {
-                        Layout.fillWidth: true
-                        text: qsTr("%Ln selected", "", root.picked)
-                        font.pixelSize: 16
-                        font.weight: Font.DemiBold
-                    }
-                    Label {
-                        visible: root.folder.selectedBytes > 0
-                        Layout.fillWidth: true
-                        text: backend.formatSize(root.folder.selectedBytes)
-                        font.family: theme.monoFont
-                        font.pixelSize: 12
-                        color: theme.dim
-                    }
+                    text: root.info.name || ""
+                    font.pixelSize: 15
+                    font.weight: Font.Medium
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 3
+                    elide: Text.ElideRight
                 }
-
-                // Single item or folder preview
-                ColumnLayout {
-                    visible: root.picked <= 1 && !!root.info.name
+                Label {
                     Layout.fillWidth: true
-                    spacing: 12
-
-                    // Visual preview box (image thumbnail, text snippet, or centered icon)
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: root.info.isImage ? 172 : (root.info.textSnippet ? 160 : 88)
-                        radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
-                        color: theme.background
-                        border.color: theme.borderSubtle
-                        border.width: 1
-                        clip: true
-
-                        Image {
-                            visible: !!root.info.isImage
-                            anchors.fill: parent
-                            anchors.margins: 6
-                            asynchronous: true
-                            fillMode: Image.PreserveAspectFit
-                            sourceSize: Qt.size(width * 2, height * 2)
-                            source: root.info.isImage && root.info.path ? backend.thumbSource(root.info.path) : ""
-                        }
-
-                        Label {
-                            visible: !root.info.isImage && !!root.info.textSnippet
-                            anchors.fill: parent
-                            anchors.margins: 10
-                            text: root.info.textSnippet || ""
-                            font.family: theme.monoFont
-                            font.pixelSize: 11
-                            color: theme.dim
-                            wrapMode: Text.WrapAnywhere
-                            elide: Text.ElideRight
-                        }
-
-                        FileIcon {
-                            visible: !root.info.isImage && !root.info.textSnippet
-                            anchors.centerIn: parent
-                            width: 44
-                            height: 44
-                            kind: root.info.kind || "file"
-                            path: root.info.path || ""
-                        }
-                    }
-
-                    // Name & type
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-                        Label {
-                            Layout.fillWidth: true
-                            text: root.info.name || ""
-                            font.pixelSize: 14
-                            font.weight: Font.DemiBold
-                            wrapMode: Text.WrapAnywhere
-                            maximumLineCount: 3
-                            elide: Text.ElideMiddle
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            text: root.info.type || ""
-                            font.pixelSize: 12
-                            color: theme.dim
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    // Action pills
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: 6
-                        visible: root.picked === 1
-
-                        component MiniAction: Rectangle {
-                            id: btn
-                            property string label
-                            signal clicked()
-                            width: btnLbl.implicitWidth + 18
-                            height: 26
-                            radius: Math.min(5, theme.radius > 0 ? theme.radius : 4)
-                            color: btnArea.pressed ? theme.line : (btnArea.containsMouse ? theme.hover : theme.elevated)
-                            border.color: theme.line
-                            border.width: 1
-                            Behavior on color { ColorAnimation { duration: 90 } }
-                            Label {
-                                id: btnLbl
-                                anchors.centerIn: parent
-                                text: btn.label
-                                font.pixelSize: 12
-                            }
-                            MouseArea {
-                                id: btnArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: btn.clicked()
-                            }
-                        }
-
-                        MiniAction {
-                            label: qsTr("Open")
-                            onClicked: backend.openSelected()
-                        }
-                        MiniAction {
-                            visible: !root.info.isDir
-                            label: qsTr("Open with…")
-                            onClicked: root.openWithRequested([root.info.path])
-                        }
-                        MiniAction {
-                            visible: backend.inTrash
-                            label: qsTr("Restore")
-                            onClicked: backend.restoreSelected()
-                        }
-                        MiniAction {
-                            visible: !!root.info.isArchive && !backend.inTrash
-                            label: qsTr("Extract here")
-                            onClicked: backend.extractArchive(root.info.path)
-                        }
-                        MiniAction {
-                            label: qsTr("Copy path")
-                            onClicked: backend.copyPath(root.info.path)
-                        }
-                    }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 1
-                        color: theme.line
-                    }
-
-                    // Key-value metadata
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        Repeater {
-                            model: [
-                                { label: qsTr("Size"), value: root.info.isDir ? root.totalSizeText : root.info.size, mono: true },
-                                { label: qsTr("Contains"), value: root.info.contents, mono: false },
-                                { label: qsTr("Modified"), value: root.info.modified, mono: false },
-                                { label: qsTr("Original location"), value: root.info.trashOriginal, mono: true },
-                                { label: qsTr("Deleted"), value: root.info.trashDeleted, mono: true },
-                                { label: qsTr("Links to"), value: root.info.linkTarget, mono: true },
-                                { label: qsTr("Owner"), value: root.info.owner, mono: true },
-                                { label: qsTr("Permissions"), value: root.info.permissions, mono: true }
-                            ]
-                            delegate: ColumnLayout {
-                                id: metaRow
-                                required property var modelData
-                                visible: !!modelData.value
-                                Layout.fillWidth: true
-                                spacing: 1
-                                Label {
-                                    text: metaRow.modelData.label
-                                    font.pixelSize: 11
-                                    color: theme.dim
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: metaRow.modelData.value || ""
-                                    font.family: metaRow.modelData.mono ? theme.monoFont : font.family
-                                    font.pixelSize: 12
-                                    wrapMode: metaRow.modelData.mono ? Text.WrapAnywhere : Text.WordWrap
-                                }
-                            }
-                        }
-                    }
+                    text: root.info.type || ""
+                    font.pixelSize: 13
+                    color: theme.dim
+                    elide: Text.ElideRight
                 }
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                visible: root.picked === 1
+                component Act: DriftButton { implicitHeight: 28; implicitWidth: Math.max(56, implicitContentWidth + 24) }
+                Act { text: qsTr("Open"); onClicked: backend.openSelected() }
+                Act { visible: !root.info.isDir; text: qsTr("Open with…"); onClicked: root.openWithRequested([root.info.path]) }
+                Act { visible: backend.inTrash; text: qsTr("Restore"); onClicked: backend.restoreSelected() }
+                Act { visible: !!root.info.isArchive && !backend.inTrash; text: qsTr("Extract here"); onClicked: backend.extractArchive(root.info.path) }
+            }
+
+            MakeupBar {
+                visible: root.measured && !backend.measuringSize && backend.measuredKinds.length > 0
+                Layout.fillWidth: true
+                parts: root.measured ? backend.measuredKinds : []
+            }
+
+            FactList {
+                Layout.fillWidth: true
+                labelWidth: 80
+                facts: [
+                    { label: qsTr("Size"), value: root.sizeText },
+                    { label: qsTr("Contains"), value: root.info.contents },
+                    { label: qsTr("Modified"), value: root.info.modified },
+                    { label: qsTr("Original location"), value: root.info.trashOriginal, mono: true },
+                    { label: qsTr("Deleted"), value: root.info.trashDeleted },
+                    { label: qsTr("Links to"), value: root.info.linkTarget, mono: true },
+                    { label: qsTr("Owner"), value: root.info.owner },
+                    { label: qsTr("Permissions"), value: root.info.permissions, mono: true }
+                ]
             }
         }
     }

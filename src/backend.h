@@ -64,6 +64,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString measuredPath READ measuredPath NOTIFY folderSizeChanged)
     Q_PROPERTY(qint64 measuredBytes READ measuredBytes NOTIFY folderSizeChanged)
     Q_PROPERTY(int measuredItems READ measuredItems NOTIFY folderSizeChanged)
+    // What the measured folder is made of, by kind of file.
+    Q_PROPERTY(QVariantList measuredKinds READ measuredKinds NOTIFY folderSizeChanged)
     Q_PROPERTY(bool measuringSize READ measuringSize NOTIFY folderSizeChanged)
     Q_PROPERTY(QVariantMap previewInfo READ previewInfo NOTIFY previewInfoChanged)
 
@@ -125,6 +127,7 @@ public:
     QString measuredPath() const { return m_measuredPath; }
     qint64 measuredBytes() const { return m_measuredBytes; }
     int measuredItems() const { return m_measuredItems; }
+    QVariantList measuredKinds() const { return m_measuredKinds; }
     bool measuringSize() const { return m_measuringSize; }
     QVariantMap previewInfo() const { return m_previewInfo; }
 
@@ -144,6 +147,7 @@ public:
     Q_INVOKABLE QString placePath(const QString &id) const;
     // Reads the names of the folders inside `path` off the GUI thread, then
     // foldersListed says what they are.
+    Q_INVOKABLE QVariantList rankEntries(const QString &typed, const QVariantList &entries, const QString &color) const;
     Q_INVOKABLE void listFolders(const QString &path);
 
     // Tabs.
@@ -333,6 +337,7 @@ private:
     QString m_measuredPath;
     qint64 m_measuredBytes = -1;
     int m_measuredItems = 0;
+    QVariantList m_measuredKinds;
     bool m_measuringSize = false;
     std::shared_ptr<std::atomic_bool> m_measureCancel;
     QFutureWatcher<QPair<QString, FileOps::MeasureResult>> m_measureWatcher;
