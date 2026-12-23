@@ -106,6 +106,7 @@ Rectangle {
             height: 32
             verticalAlignment: Text.AlignVCenter
             text: row.label
+            horizontalAlignment: Text.AlignLeft
             elide: Text.ElideRight
             font.pixelSize: 13
             font.weight: row.current ? Font.Medium : Font.Normal
@@ -198,7 +199,8 @@ Rectangle {
         Rectangle {
             id: pill
             property bool animateMove: false
-            x: 8
+            // Kept off the edge of the window, whichever side that is
+            x: LayoutMirroring.enabled ? 0 : 8
             width: column.width - 8
             y: root.currentRow ? root.currentRow.y : 0
             height: root.currentRow ? root.currentRow.height : 0
@@ -314,6 +316,7 @@ Rectangle {
                     Label {
                         Layout.fillWidth: true
                         text: qsTr("Drop folder to pin")
+                        horizontalAlignment: Text.AlignLeft
                         font.pixelSize: 12
                         color: theme.accentInk
                         elide: Text.ElideRight
