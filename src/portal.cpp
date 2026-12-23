@@ -26,7 +26,7 @@ QStringList urisToLocalPaths(const QStringList &uris) {
             const QString local = QUrl(u).toLocalFile();
             if (!local.isEmpty())
                 out << QDir::cleanPath(local);
-        } else if (!u.isEmpty()) {
+        } else if (u.startsWith(QLatin1Char('/'))) {
             out << QDir::cleanPath(u);
         }
     }
