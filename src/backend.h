@@ -124,6 +124,11 @@ public:
     bool measuringSize() const { return m_measuringSize; }
     QVariantMap previewInfo() const { return m_previewInfo; }
 
+    // A path or file:// address as another program hands it over.
+    static QString pathFromArgument(const QString &argument, const QString &workingDirectory);
+    // A file dialog or an extra window is not the session to come back to.
+    void leaveSessionAlone() { m_ownsSession = false; }
+
     // Moving around.
     Q_INVOKABLE void goTo(const QString &where);
     Q_INVOKABLE void goToInPane(int pane, const QString &where);
@@ -301,6 +306,7 @@ private:
     int m_activePane = 0;
     int m_gridSize = 112;
     bool m_restoreSession = true;
+    bool m_ownsSession = true;
     int m_busy = 0;
     int m_nextJobId = 1;
     QList<ActiveJob> m_jobs;

@@ -176,6 +176,12 @@ QString Backend::normalized(const QString &input) const {
     return QDir::cleanPath(p);
 }
 
+QString Backend::pathFromArgument(const QString &argument, const QString &workingDirectory) {
+    if (argument.startsWith(QLatin1String("file:")))
+        return QDir::cleanPath(QUrl(argument).toLocalFile());
+    return QDir::cleanPath(QDir(workingDirectory).absoluteFilePath(argument));
+}
+
 void Backend::recordRecent(const QString &path) {
     if (path.isEmpty() || path == trashFolder() || path.startsWith(trashFolder() + '/'))
         return;
@@ -197,7 +203,7 @@ void Backend::syncActiveTab() {
 }
 
 void Backend::saveSession() {
-    if (!m_restoreSession)
+    if (!m_restoreSession || !m_ownsSession)
         return;
     QStringList paths;
     for (const Tab &t : m_tabs)

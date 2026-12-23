@@ -303,6 +303,7 @@ void FileChooserPortal::launchChooser(const QDBusObjectPath &handle, const QStri
     }
 
     auto *backend = new Backend({}, startFolder, true, this);
+    backend->leaveSessionAlone();
     auto *session = new ChooserSession(mode, displayTitle, btnLabel, multiple, directory, initialName, saveFiles, filters, 0, this);
     auto *engine = new QQmlApplicationEngine(this);
     auto *reqObj = new PortalRequest(this);
