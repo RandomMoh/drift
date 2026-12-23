@@ -1,6 +1,9 @@
 #pragma once
 
+#include <QList>
+#include <QPair>
 #include <QString>
+#include <QStringList>
 #include <atomic>
 #include <functional>
 
@@ -38,10 +41,22 @@ QString uniqueName(const QString &directory, const QString &name, bool isDir);
 // Recursively sums file sizes and item count under `path`.
 MeasureResult measurePath(const QString &path, std::atomic_bool *cancelled = nullptr);
 
+// None of these ever write over something that is already at `target`: they
+// fail instead, and clean up what they had started.
 bool copyEntry(const QString &source, const QString &target, QString *error);
 bool copyEntryWithProgress(const QString &source, const QString &target, const TransferControl &ctrl, QString *error);
 bool moveEntry(const QString &source, const QString &target, QString *error);
 bool moveEntryWithProgress(const QString &source, const QString &target, const TransferControl &ctrl, QString *error);
 bool removeEntry(const QString &path, QString *error);
+
+// Copies or moves `source` over `target`. What was at `target` is set aside
+// first and only deleted once the new one is whole; if the transfer fails or
+// is cancelled it goes back where it was.
+bool replaceEntryWithProgress(const QString &source, const QString &target, bool move, const TransferControl &ctrl,
+                              QString *error);
+
+// Renames every {from, to} pair or none of them. Goes through temporary names,
+// so names can trade places, and never lands on something already there.
+bool renameAll(const QList<QPair<QString, QString>> &pairs, QString *error);
 
 } // namespace FileOps

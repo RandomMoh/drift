@@ -1,11 +1,17 @@
 #include "fileops.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QObject>
+#include <QUuid>
+#include <cerrno>
+#include <cstdio>
+#include <fcntl.h>
 #include <filesystem>
+#include <unistd.h>
 
 namespace FileOps {
 
@@ -28,7 +34,7 @@ bool copyRegularFile(const QString &source, const QString &target, const Transfe
     if (!in.open(QIODevice::ReadOnly))
         return fail(error, QObject::tr("Couldn't copy %1.").arg(srcInfo.fileName()));
     QFile out(target);
-    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    if (!out.open(QIODevice::WriteOnly | QIODevice::NewOnly))
         return fail(error, QObject::tr("Couldn't create %1.").arg(QFileInfo(target).fileName()));
 
     constexpr qint64 kChunk = 256 * 1024;
@@ -59,10 +65,56 @@ bool copyRegularFile(const QString &source, const QString &target, const Transfe
         if (ctrl.onProgress)
             ctrl.onProgress(n, srcInfo.fileName());
     }
+    // The last block may still be in a buffer, and a full disk only shows when
+    // it is written out.
+    if (!out.flush()) {
+        const bool full = out.error() == QFileDevice::ResourceError || errno == ENOSPC || errno == EDQUOT;
+        out.close();
+        QFile::remove(target);
+        return fail(error, full ? QObject::tr("There isn't enough space for %1.").arg(srcInfo.fileName())
+                                : QObject::tr("Couldn't copy %1.").arg(srcInfo.fileName()));
+    }
+    out.setFileTime(srcInfo.lastModified(), QFileDevice::FileModificationTime);
     out.close();
     QFile::setPermissions(target, srcInfo.permissions());
     return true;
 }
+
+// A rename that never replaces what is at `target` and never falls back to
+// copying. QFile::rename would copy across disks by itself, with no progress,
+// no way to cancel, and no check that the copy is whole.
+bool renameOnly(const QString &source, const QString &target) {
+    const QByteArray from = QFile::encodeName(source), to = QFile::encodeName(target);
+    if (::renameat2(AT_FDCWD, from.constData(), AT_FDCWD, to.constData(), RENAME_NOREPLACE) == 0)
+        return true;
+    // Some filesystems (NTFS, network mounts) don't know that flag.
+    if (errno != EINVAL && errno != ENOSYS && errno != EEXIST)
+        return false;
+    std::error_code ec;
+    const bool sameFile = std::filesystem::equivalent(from.constData(), to.constData(), ec) && !ec;
+    // The same file under both names is a change of case on a disk that ignores it.
+    if (taken(target) && !(sameFile && source.compare(target, Qt::CaseInsensitive) == 0))
+        return false;
+    return ::rename(from.constData(), to.constData()) == 0;
+}
+
+// Waits until the disk really has what was copied to `path`.
+bool settled(const QString &path) {
+    const int fd = ::open(QFile::encodeName(QFileInfo(path).absolutePath()).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    const bool ok = ::syncfs(fd) == 0;
+    ::close(fd);
+    return ok;
+}
+
+// A hidden name beside `path` that nothing uses.
+QString asideName(const QString &path) {
+    return joinPath(QFileInfo(path).absolutePath(),
+                    QStringLiteral(".drift-%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
+}
+
+bool copyTree(const QString &source, const QString &target, const TransferControl &ctrl, QString *error);
 
 } // namespace
 
@@ -112,7 +164,9 @@ MeasureResult measurePath(const QString &path, std::atomic_bool *cancelled) {
     return r;
 }
 
-bool copyEntryWithProgress(const QString &source, const QString &target, const TransferControl &ctrl, QString *error) {
+namespace {
+
+bool copyTree(const QString &source, const QString &target, const TransferControl &ctrl, QString *error) {
     namespace fs = std::filesystem;
     if (ctrl.isCancelled())
         return fail(error, QObject::tr("Cancelled."));
@@ -133,19 +187,32 @@ bool copyEntryWithProgress(const QString &source, const QString &target, const T
     if (info.isDir()) {
         if (target == source || target.startsWith(source + '/'))
             return fail(error, QObject::tr("A folder can't be copied into itself."));
-        if (!QFileInfo(target).isDir() && !QDir().mkdir(target))
+        if (!QDir().mkdir(target))
             return fail(error, QObject::tr("Couldn't create %1.").arg(QFileInfo(target).fileName()));
         const auto entries = QDir(source).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
         for (const QFileInfo &entry : entries) {
             if (ctrl.isCancelled())
                 return fail(error, QObject::tr("Cancelled."));
-            if (!copyEntryWithProgress(entry.filePath(), joinPath(target, entry.fileName()), ctrl, error))
+            if (!copyTree(entry.filePath(), joinPath(target, entry.fileName()), ctrl, error))
                 return false;
         }
         QFile::setPermissions(target, info.permissions());
         return true;
     }
     return copyRegularFile(source, target, ctrl, error);
+}
+
+} // namespace
+
+bool copyEntryWithProgress(const QString &source, const QString &target, const TransferControl &ctrl, QString *error) {
+    if (taken(target))
+        return fail(error, QObject::tr("%1 already exists in this folder.").arg(QFileInfo(target).fileName()));
+    if (copyTree(source, target, ctrl, error))
+        return true;
+    // Half a folder is worse than none: it looks finished.
+    if (taken(target))
+        removeEntry(target, nullptr);
+    return false;
 }
 
 bool copyEntry(const QString &source, const QString &target, QString *error) {
@@ -155,16 +222,22 @@ bool copyEntry(const QString &source, const QString &target, QString *error) {
 bool moveEntryWithProgress(const QString &source, const QString &target, const TransferControl &ctrl, QString *error) {
     if (ctrl.isCancelled())
         return fail(error, QObject::tr("Cancelled."));
-    if (QFile::rename(source, target)) {
+    if (renameOnly(source, target)) {
         if (ctrl.onProgress) {
             const QFileInfo fi(target);
             ctrl.onProgress(fi.isDir() ? 0 : fi.size(), fi.fileName());
         }
         return true;
     }
+    if (taken(target))
+        return fail(error, QObject::tr("%1 already exists in this folder.").arg(QFileInfo(target).fileName()));
     // A different disk can't rename: copy, and only then remove the original.
     if (!copyEntryWithProgress(source, target, ctrl, error))
         return false;
+    if (!settled(target)) {
+        removeEntry(target, nullptr);
+        return fail(error, QObject::tr("Couldn't copy %1.").arg(QFileInfo(source).fileName()));
+    }
     if (!removeEntry(source, nullptr))
         return fail(error, QObject::tr("Copied %1, but couldn't remove the original.").arg(QFileInfo(source).fileName()));
     return true;
@@ -178,6 +251,58 @@ bool removeEntry(const QString &path, QString *error) {
     const QFileInfo info(path);
     const bool ok = (info.isDir() && !info.isSymLink()) ? QDir(path).removeRecursively() : QFile::remove(path);
     return ok || fail(error, QObject::tr("Couldn't delete %1.").arg(info.fileName()));
+}
+
+bool replaceEntryWithProgress(const QString &source, const QString &target, bool move, const TransferControl &ctrl,
+                              QString *error) {
+    if (source == target)
+        return true;
+    if (ctrl.isCancelled())
+        return fail(error, QObject::tr("Cancelled."));
+    // Replacing the folder the source is in would delete the source with it.
+    if (source.startsWith(target + '/'))
+        return fail(error, QObject::tr("Couldn't replace %1.").arg(QFileInfo(target).fileName()));
+    const QString aside = asideName(target);
+    if (taken(target) && !renameOnly(target, aside))
+        return fail(error, QObject::tr("Couldn't replace %1.").arg(QFileInfo(target).fileName()));
+    const bool ok = move ? moveEntryWithProgress(source, target, ctrl, error)
+                         : copyEntryWithProgress(source, target, ctrl, error);
+    if (!taken(aside))
+        return ok;
+    if (ok) {
+        removeEntry(aside, nullptr);
+        return true;
+    }
+    // Something half done may still be in the way. Never guess which one is
+    // wanted: put the old one back beside it under a name that can be seen.
+    const QFileInfo info(target);
+    const QString back = uniqueName(info.absolutePath(), info.fileName(), QFileInfo(aside).isDir());
+    renameOnly(aside, joinPath(info.absolutePath(), back));
+    return false;
+}
+
+bool renameAll(const QList<QPair<QString, QString>> &pairs, QString *error) {
+    struct Step { QString from, aside, to; };
+    QList<Step> steps;
+    for (const auto &p : pairs)
+        if (p.first != p.second)
+            steps << Step{p.first, asideName(p.first), p.second};
+    qsizetype lifted = 0, landed = 0;
+    while (lifted < steps.size() && renameOnly(steps[lifted].from, steps[lifted].aside))
+        ++lifted;
+    if (lifted == steps.size())
+        while (landed < steps.size() && renameOnly(steps[landed].aside, steps[landed].to))
+            ++landed;
+    if (landed == steps.size())
+        return true;
+    const Step stuck = steps[lifted < steps.size() ? lifted : landed];
+    const bool occupied = lifted == steps.size() && taken(stuck.to);
+    for (qsizetype i = landed - 1; i >= 0; --i)
+        renameOnly(steps[i].to, steps[i].aside);
+    for (qsizetype i = lifted - 1; i >= 0; --i)
+        renameOnly(steps[i].aside, steps[i].from);
+    return fail(error, occupied ? QObject::tr("%1 already exists in this folder.").arg(QFileInfo(stuck.to).fileName())
+                                : QObject::tr("Couldn't rename it. You may not have permission."));
 }
 
 } // namespace FileOps

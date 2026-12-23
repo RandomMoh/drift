@@ -260,5 +260,8 @@
   "Unpin from Places": "Unpin from Places",
   "Videos": "Videos",
   "You don't have permission to open this folder.": "You don't have permission to open this folder.",
-  "untitled.txt": "untitled.txt"
+  "untitled.txt": "untitled.txt",
+  "There isn't enough space for %1.": "There isn't enough space for %1.",
+  "Couldn't replace %1.": "Couldn't replace %1.",
+  "%1 isn't empty any more, so it was kept": "%1 isn't empty any more, so it was kept"
 }

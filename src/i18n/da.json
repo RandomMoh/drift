@@ -260,5 +260,8 @@
   "This can't be undone. %Ln items will be deleted.": {
     "one": "Det kan ikke fortrydes. %Ln element bliver slettet.",
     "other": "Det kan ikke fortrydes. %Ln elementer bliver slettet."
-  }
+  },
+  "There isn't enough space for %1.": "Der er ikke plads nok til %1.",
+  "Couldn't replace %1.": "Kunne ikke erstatte %1.",
+  "%1 isn't empty any more, so it was kept": "%1 er ikke længere tom, så den blev beholdt"
 }
