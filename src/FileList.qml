@@ -12,6 +12,7 @@ FocusScope {
     property int paneIndex: 0
     property string renamingPath: ""
     property bool chooserMode: false
+    property bool draggingSelected: false
     signal menuRequested(int row, real mx, real my)
     signal paneFocused(int pane)
     signal renameFinished()
@@ -209,10 +210,27 @@ FocusScope {
                 id: dragProxy
                 Drag.dragType: Drag.Automatic
                 Drag.supportedActions: Qt.MoveAction | Qt.CopyAction
-                Drag.active: !row.isRenaming && rowArea.drag.active
-                Drag.mimeData: rowArea.drag.active
-                               ? ({ "text/uri-list": backend.uriListForPaths(row.selected ? root.folder.selectedPaths() : [row.path]) })
-                               : ({})
+                Drag.hotSpot.x: 24
+                Drag.hotSpot.y: 22
+                Drag.onDragFinished: {
+                    dragProxy.Drag.active = false
+                    root.draggingSelected = false
+                }
+            }
+            Connections {
+                target: rowArea.drag
+                function onActiveChanged() {
+                    if (rowArea.drag.active && !row.isRenaming) {
+                        const paths = row.selected ? root.folder.selectedPaths() : [row.path]
+                        root.draggingSelected = row.selected
+                        dragProxy.Drag.mimeData = { "text/uri-list": backend.uriListForPaths(paths) }
+                        dragProxy.Drag.imageSource = backend.dragPreviewSource(paths)
+                        dragProxy.Drag.active = true
+                    } else {
+                        dragProxy.Drag.active = false
+                        root.draggingSelected = false
+                    }
+                }
             }
 
             Rectangle {
@@ -245,7 +263,9 @@ FocusScope {
                 anchors.leftMargin: 18
                 anchors.rightMargin: list.ScrollBar.vertical.visible ? 22 : 18
                 spacing: 12
-                opacity: row.cut ? 0.42 : (row.hidden ? 0.58 : 1)
+                readonly property bool isDragged: dragProxy.Drag.active || (root.draggingSelected && row.selected)
+                opacity: isDragged ? 0.30 : (row.cut ? 0.42 : (row.hidden ? 0.58 : 1))
+                Behavior on opacity { NumberAnimation { duration: 90 } }
 
                 FileIcon {
                     Layout.preferredWidth: 20

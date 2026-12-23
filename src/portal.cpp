@@ -10,6 +10,7 @@
 #include <QUrl>
 
 #include "backend.h"
+#include "dragpreview.h"
 #include "theme.h"
 #include "thumbnails.h"
 #include "translator.h"
@@ -320,6 +321,7 @@ void FileChooserPortal::launchChooser(const QDBusObjectPath &handle, const QStri
     });
 
     engine->addImageProvider("thumb", new ThumbnailProvider);
+    engine->addImageProvider("drag", new DragPreviewProvider(m_theme));
     if (m_translator)
         connect(m_translator, &Translator::changed, engine, &QQmlEngine::retranslate);
     engine->rootContext()->setContextProperty("translator", m_translator);

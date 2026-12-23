@@ -11,6 +11,7 @@ FocusScope {
     property int paneIndex: 0
     property string renamingPath: ""
     property bool chooserMode: false
+    property bool draggingSelected: false
     readonly property bool isActivePane: !backend.splitView || backend.activePane === paneIndex
     signal menuRequested(int row, real mx, real my)
     signal paneFocused(int pane)
@@ -158,10 +159,27 @@ FocusScope {
                 id: dragProxy
                 Drag.dragType: Drag.Automatic
                 Drag.supportedActions: Qt.MoveAction | Qt.CopyAction
-                Drag.active: !tile.isRenaming && tileArea.drag.active
-                Drag.mimeData: tileArea.drag.active
-                               ? ({ "text/uri-list": backend.uriListForPaths(tile.selected ? root.folder.selectedPaths() : [tile.path]) })
-                               : ({})
+                Drag.hotSpot.x: 24
+                Drag.hotSpot.y: 22
+                Drag.onDragFinished: {
+                    dragProxy.Drag.active = false
+                    root.draggingSelected = false
+                }
+            }
+            Connections {
+                target: tileArea.drag
+                function onActiveChanged() {
+                    if (tileArea.drag.active && !tile.isRenaming) {
+                        const paths = tile.selected ? root.folder.selectedPaths() : [tile.path]
+                        root.draggingSelected = tile.selected
+                        dragProxy.Drag.mimeData = { "text/uri-list": backend.uriListForPaths(paths) }
+                        dragProxy.Drag.imageSource = backend.dragPreviewSource(paths)
+                        dragProxy.Drag.active = true
+                    } else {
+                        dragProxy.Drag.active = false
+                        root.draggingSelected = false
+                    }
+                }
             }
 
             Rectangle {
@@ -180,7 +198,9 @@ FocusScope {
                 anchors.fill: parent
                 anchors.margins: 8
                 spacing: 6
-                opacity: tile.cut ? 0.42 : (tile.hidden ? 0.58 : 1)
+                readonly property bool isDragged: dragProxy.Drag.active || (root.draggingSelected && tile.selected)
+                opacity: isDragged ? 0.30 : (tile.cut ? 0.42 : (tile.hidden ? 0.58 : 1))
+                Behavior on opacity { NumberAnimation { duration: 90 } }
 
                 FileIcon {
                     readonly property int iconDim: Math.max(40, Math.round(grid.targetCell * 0.52))

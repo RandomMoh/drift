@@ -15,6 +15,7 @@
 #include <QUrl>
 
 #include "backend.h"
+#include "dragpreview.h"
 #include "portal.h"
 #include "theme.h"
 #include "thumbnails.h"
@@ -77,6 +78,7 @@ int main(int argc, char *argv[]) {
 
     QQmlApplicationEngine engine;
     engine.addImageProvider("thumb", new ThumbnailProvider);
+    engine.addImageProvider("drag", new DragPreviewProvider(&theme));
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);

@@ -193,6 +193,7 @@ public:
     Q_INVOKABLE QVariantMap trashInfo(const QString &path) const;
     Q_INVOKABLE QString formatSize(qint64 bytes) const;
     Q_INVOKABLE QString thumbSource(const QString &path) const;
+    Q_INVOKABLE QString dragPreviewSource(const QStringList &paths) const;
     Q_INVOKABLE QString uriListForPaths(const QStringList &paths) const;
 
 signals:

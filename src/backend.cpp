@@ -22,6 +22,7 @@
 #include <algorithm>
 
 #include "desktopapps.h"
+#include "dragpreview.h"
 
 namespace {
 
@@ -1946,6 +1947,11 @@ QString Backend::formatSize(qint64 bytes) const {
 
 QString Backend::thumbSource(const QString &path) const {
     return "image://thumb/" + QString::fromLatin1(path.toUtf8().toBase64(QByteArray::Base64UrlEncoding));
+}
+
+QString Backend::dragPreviewSource(const QStringList &paths) const {
+    const QString id = DragPreviewProvider::encodeId(paths);
+    return id.isEmpty() ? QString() : (QStringLiteral("image://drag/") + id);
 }
 
 QString Backend::uriListForPaths(const QStringList &paths) const {
