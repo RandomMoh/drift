@@ -28,8 +28,14 @@ target_link_libraries(drift PRIVATE drift_core)
 enable_testing()
 add_executable(drift_tests tests/drift_tests.cpp src/resources.qrc)
 target_link_libraries(drift_tests PRIVATE drift_core Qt6::Test)
-add_test(NAME drift_tests COMMAND drift_tests)
-set_tests_properties(drift_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+# Each case is its own test, so they run side by side and a failure names itself.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/drift_tests.cpp)
+file(STRINGS tests/drift_tests.cpp drift_cases REGEX "^    void [a-zA-Z]+\\(\\) {$")
+foreach(line IN LISTS drift_cases)
+  string(REGEX REPLACE "^    void ([a-zA-Z]+)\\(\\) {$" "\\1" case "${line}")
+  add_test(NAME ${case} COMMAND drift_tests ${case})
+  set_tests_properties(${case} PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen TIMEOUT 60)
+endforeach()
 
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
