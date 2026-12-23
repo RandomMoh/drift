@@ -8,7 +8,7 @@ Item {
     property string name: "file"
     property color color: theme.foreground
     property color fill: "transparent"
-    property real strokeWidth: 1.65
+    property real strokeWidth: 1.6
     implicitWidth: 18
     implicitHeight: 18
 
@@ -26,6 +26,7 @@ Item {
         "sidebar": "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M9 5v14",
         "preview": "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M15 5v14",
         "plus": "M12 5v14 M5 12h14",
+        "minus": "M5 12h14",
         "close": "M6 6l12 12 M18 6L6 18",
         "bookmark": "M6 4h12v16l-6-4-6 4V4z",
         "link": "M10 14L19 5 M13 5h6v6",

@@ -1577,181 +1577,52 @@ ApplicationWindow {
         onClosed: win.focusFiles()
     }
 
-    // Paste conflict resolution dialog (Keep both / Replace / Skip)
-    Dialog {
+    // Some of what is being pasted is already here.
+    DriftDialog {
         id: conflictDialog
         objectName: "conflictDialog"
         property string targetDir: ""
         property var conflictNames: []
-
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        focus: true
-        padding: 20
-        width: Math.min(430, Overlay.overlay ? Overlay.overlay.width - 32 : 430)
-        title: qsTr("File already exists")
-        Material.roundedScale: theme.radius
-        enter: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.97; to: 1; duration: 150; easing.type: Easing.OutCubic }
-            }
+        function go(policy) {
+            backend.paste(targetDir, policy)
+            accept()
         }
-        exit: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; to: 0; duration: 100; easing.type: Easing.InCubic }
-                NumberAnimation { property: "scale"; to: 0.98; duration: 100; easing.type: Easing.InCubic }
-            }
-        }
-        background: Rectangle {
-            color: theme.elevated
-            border.color: theme.line
-            radius: Math.min(8, theme.radius > 0 ? theme.radius : 6)
-        }
-        footer: DialogButtonBox {
-            alignment: Qt.AlignRight
-            padding: 12
-            background: Item {}
-            Button {
-                text: qsTr("Skip")
-                flat: true
-                Material.roundedScale: theme.radius
-                onClicked: { backend.paste(conflictDialog.targetDir, 2); conflictDialog.accept() }
-            }
-            Button {
-                text: qsTr("Replace")
-                flat: true
-                Material.roundedScale: theme.radius
-                Material.foreground: theme.colors.red
-                onClicked: { backend.paste(conflictDialog.targetDir, 1); conflictDialog.accept() }
-            }
-            Button {
-                text: qsTr("Keep both")
-                flat: true
-                Material.roundedScale: theme.radius
-                Material.foreground: theme.accent
-                onClicked: { backend.paste(conflictDialog.targetDir, 0); conflictDialog.accept() }
-            }
-        }
+        wide: 460
+        title: conflictNames.length === 1 ? qsTr("%1 is already here").arg(conflictNames[0])
+                                          : qsTr("%Ln items are already here", "", conflictNames.length)
+        subtitle: qsTr("Keeping both gives the new one another name.")
         onClosed: win.focusFiles()
-
-        Label {
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: conflictDialog.conflictNames.length === 1
-                  ? qsTr("%1 already exists in this folder.").arg(conflictDialog.conflictNames[0])
-                  : qsTr("%Ln items already exist in this folder.", "", conflictDialog.conflictNames.length)
-        }
+        actions: [
+            DriftButton { text: qsTr("Skip"); onClicked: conflictDialog.go(2) },
+            DriftButton { text: qsTr("Replace"); tone: "danger"; onClicked: conflictDialog.go(1) },
+            DriftButton { text: qsTr("Keep both"); tone: "primary"; onClicked: conflictDialog.go(0) }
+        ]
     }
 
-    Dialog {
+    DriftDialog {
         id: deleteDialog
         objectName: "deleteDialog"
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        focus: true
-        padding: 20
-        width: Math.min(400, Overlay.overlay ? Overlay.overlay.width - 32 : 400)
-        title: qsTr("Delete permanently?")
-        Material.roundedScale: theme.radius
-        enter: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.97; to: 1; duration: 150; easing.type: Easing.OutCubic }
-            }
-        }
-        exit: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; to: 0; duration: 100; easing.type: Easing.InCubic }
-                NumberAnimation { property: "scale"; to: 0.98; duration: 100; easing.type: Easing.InCubic }
-            }
-        }
-        background: Rectangle {
-            color: theme.elevated
-            border.color: theme.line
-            radius: Math.min(8, theme.radius > 0 ? theme.radius : 6)
-        }
-        footer: DialogButtonBox {
-            alignment: Qt.AlignRight
-            padding: 12
-            background: Item {}
-            Button {
-                text: qsTr("Cancel")
-                flat: true
-                Material.roundedScale: theme.radius
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-            }
-            Button {
-                text: qsTr("Delete")
-                flat: true
-                Material.roundedScale: theme.radius
-                Material.foreground: theme.colors.red
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-            }
-        }
+        title: qsTr("Delete %Ln items for good?", "", win.folder.selectedCount)
+        subtitle: qsTr("They won't go to the trash, and this can't be undone.")
         onAccepted: backend.deleteSelected()
         onClosed: win.focusFiles()
-
-        Label {
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: qsTr("This can't be undone. %Ln items will be deleted.", "", win.folder.selectedCount)
-        }
+        actions: [
+            DriftButton { text: qsTr("Cancel"); onClicked: deleteDialog.reject() },
+            DriftButton { text: qsTr("Delete"); tone: "danger"; onClicked: deleteDialog.accept() }
+        ]
     }
 
-    Dialog {
+    DriftDialog {
         id: emptyTrashDialog
         objectName: "emptyTrashDialog"
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        focus: true
-        padding: 20
-        width: Math.min(400, Overlay.overlay ? Overlay.overlay.width - 32 : 400)
         title: qsTr("Empty the trash?")
-        Material.roundedScale: theme.radius
-        enter: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.97; to: 1; duration: 150; easing.type: Easing.OutCubic }
-            }
-        }
-        exit: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; to: 0; duration: 100; easing.type: Easing.InCubic }
-                NumberAnimation { property: "scale"; to: 0.98; duration: 100; easing.type: Easing.InCubic }
-            }
-        }
-        background: Rectangle {
-            color: theme.elevated
-            border.color: theme.line
-            radius: Math.min(8, theme.radius > 0 ? theme.radius : 6)
-        }
-        footer: DialogButtonBox {
-            alignment: Qt.AlignRight
-            padding: 12
-            background: Item {}
-            Button {
-                text: qsTr("Cancel")
-                flat: true
-                Material.roundedScale: theme.radius
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-            }
-            Button {
-                text: qsTr("Empty trash")
-                flat: true
-                Material.roundedScale: theme.radius
-                Material.foreground: theme.colors.red
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-            }
-        }
+        subtitle: qsTr("Everything in it is deleted for good.")
         onAccepted: backend.emptyTrash()
         onClosed: win.focusFiles()
-
-        Label {
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: qsTr("Everything in the trash will be deleted permanently.")
-        }
+        actions: [
+            DriftButton { text: qsTr("Cancel"); onClicked: emptyTrashDialog.reject() },
+            DriftButton { text: qsTr("Empty trash"); tone: "danger"; onClicked: emptyTrashDialog.accept() }
+        ]
     }
 
     Popup {
