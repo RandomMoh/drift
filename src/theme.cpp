@@ -4,7 +4,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
 #include <QFontDatabase>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -220,6 +222,10 @@ QVariantMap Theme::marks() const {
     for (int i = 0; i < names.size(); ++i)
         marks.insert(names.at(i), QColor::fromHsl(hues[i], m_light ? 130 : 125, m_light ? 112 : 148));
     return marks;
+}
+
+QString Theme::uiFont() const {
+    return QGuiApplication::font().family();
 }
 
 QString Theme::monoFont() const {

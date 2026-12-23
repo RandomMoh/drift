@@ -2,6 +2,15 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="ChooserWindow.qml">ChooserWindow.qml</file>
+        <file alias="DriftButton.qml">DriftButton.qml</file>
+        <file alias="DriftField.qml">DriftField.qml</file>
+        <file alias="LevelBar.qml">LevelBar.qml</file>
+        <file alias="Spinner.qml">Spinner.qml</file>
+        <file alias="Keycaps.qml">Keycaps.qml</file>
+        <file alias="DriftTip.qml">DriftTip.qml</file>
+        <file alias="DriftDialog.qml">DriftDialog.qml</file>
+        <file alias="DriftCheck.qml">DriftCheck.qml</file>
+        <file alias="DriftSlider.qml">DriftSlider.qml</file>
         <file alias="Glyph.qml">Glyph.qml</file>
         <file alias="IconButton.qml">IconButton.qml</file>
         <file alias="FileIcon.qml">FileIcon.qml</file>

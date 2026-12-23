@@ -50,6 +50,7 @@ class Theme : public QObject {
     // One easing for everything that moves, for Easing.BezierSpline.
     Q_PROPERTY(QList<qreal> ease READ ease CONSTANT)
     Q_PROPERTY(QString monoFont READ monoFont CONSTANT)
+    Q_PROPERTY(QString uiFont READ uiFont CONSTANT)
 
 public:
     // Tests pass a temp directory, a fake hyprctl, and their own event socket.
@@ -86,6 +87,7 @@ public:
     static QStringList markNames();
     QList<qreal> ease() const { return {.22, 1, .36, 1, 1, 1}; }
     QString monoFont() const;
+    QString uiFont() const;
     static double contrast(const QColor &a, const QColor &b);
 
     struct Palette {
