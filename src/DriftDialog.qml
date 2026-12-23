@@ -40,7 +40,7 @@ Dialog {
         radius: theme.panelRadius
     }
     header: Item {
-        implicitHeight: heading.implicitHeight + 32
+        implicitHeight: heading.implicitHeight + 36
         visible: dlg.title !== ""
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true

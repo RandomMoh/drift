@@ -11,11 +11,12 @@ ApplicationWindow {
     minimumHeight: 320
     visible: true
     title: backend.inTrash ? qsTr("Trash") : (backend.activePath === "/" ? "/" : backend.activePath.split("/").pop())
-    color: theme.background
+    // The window is the frame; the files lie on a sheet inside it.
+    color: theme.surface
 
     Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
-    Material.background: theme.background
+    Material.background: theme.surface
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
@@ -39,7 +40,7 @@ ApplicationWindow {
     }
 
     // Keys that act on files stay off while a text input, inline rename, or modal is active.
-    readonly property bool typing: pathBar.editing || filterField.activeFocus || renamingPath !== ""
+    readonly property bool typing: pathBar.editing || filterField.active || renamingPath !== ""
                                    || nameDialog.visible || batchRenameDialog.visible
                                    || propertiesDialog.visible || openWithDialog.visible
                                    || searchOverlay.visible || commandPalette.visible
@@ -49,9 +50,9 @@ ApplicationWindow {
     onCompactChanged: if (!compact) drawerOpen = false
 
     function focusFiles() {
-        const loader = (backend.splitView && canSplit && backend.activePane === 1) ? secondaryViewLoader : viewLoader
-        if (loader.item)
-            (loader.item as Item).forceActiveFocus()
+        const pane = (backend.splitView && canSplit && backend.activePane === 1) ? secondPane.item as FilePane : firstPane
+        if (pane)
+            pane.focusView()
     }
     function toggleSidebar() {
         if (compact)
@@ -120,10 +121,14 @@ ApplicationWindow {
         if (paths.length > 0)
             openWithDialog.show(paths)
     }
+    function clearFilter() {
+        filterField.text = ""
+        filterExpanded = false
+        focusFiles()
+    }
     function openFilter() {
         filterExpanded = true
-        filterField.forceActiveFocus()
-        filterField.selectAll()
+        filterField.focusInput()
     }
     function popupAt(menu, mx, my) {
         const menuW = menu.width
@@ -208,341 +213,111 @@ ApplicationWindow {
     Shortcut { sequence: "Shift+Delete"; enabled: !win.typing; onActivated: win.removeSelected(true) }
     Shortcut { sequence: "Escape"; enabled: !win.typing; onActivated: { if (win.drawerOpen) win.drawerOpen = false; else folder.clearSelection() } }
 
+    Connections {
+        target: backend
+        function onPathChanged() {
+            win.renamingPath = ""
+            win.syncFilterFromFolder()
+            win.focusFiles()
+        }
+        function onActivePaneChanged() { win.syncFilterFromFolder() }
+    }
+
     Item {
+        id: frame
         anchors.fill: parent
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
 
         // Mouse thumb buttons navigate back/forward anywhere in the window.
-        TapHandler {
-            acceptedButtons: Qt.BackButton
-            onTapped: backend.back()
-        }
-        TapHandler {
-            acceptedButtons: Qt.ForwardButton
-            onTapped: backend.forward()
-        }
+        TapHandler { acceptedButtons: Qt.BackButton; onTapped: backend.back() }
+        TapHandler { acceptedButtons: Qt.ForwardButton; onTapped: backend.forward() }
 
         ColumnLayout {
             anchors.fill: parent
             spacing: 0
 
-            // Top toolbar
-            Rectangle {
+            // Toolbar
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 48
-                color: theme.background
+                Layout.preferredHeight: 52
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                spacing: 0
 
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
-                    spacing: 4
+                IconButton {
+                    glyph: "sidebar"
+                    tip: win.compact || !backend.sidebarVisible ? qsTr("Show the sidebar") : qsTr("Hide the sidebar")
+                    onClicked: win.toggleSidebar()
+                }
+                IconButton { Layout.leftMargin: 8; glyph: "back"; tip: qsTr("Back"); enabled: backend.canGoBack; onClicked: backend.back() }
+                IconButton { glyph: "forward"; tip: qsTr("Forward"); enabled: backend.canGoForward; onClicked: backend.forward() }
+                IconButton { glyph: "up"; tip: qsTr("Up one folder"); enabled: backend.canGoUp; onClicked: backend.up() }
 
-                    IconButton {
-                        glyph: "sidebar"
-                        tip: qsTr("Toggle sidebar")
-                        active: win.compact ? win.drawerOpen : backend.sidebarVisible
-                        onClicked: win.toggleSidebar()
-                    }
-                    IconButton { glyph: "back"; tip: qsTr("Back"); enabled: backend.canGoBack; onClicked: backend.back() }
-                    IconButton { glyph: "forward"; tip: qsTr("Forward"); enabled: backend.canGoForward; onClicked: backend.forward() }
-                    IconButton { glyph: "up"; tip: qsTr("Up one folder"); enabled: backend.canGoUp; onClicked: backend.up() }
-
-                    PathBar {
-                        id: pathBar
-                        objectName: "pathBar"
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 110
-                        Layout.preferredHeight: 32
-                        Layout.leftMargin: 4
-                        onFinished: win.focusFiles()
-                    }
-
-                    // Collapsible filter button on narrow windows
-                    IconButton {
-                        visible: win.tight && !win.filterExpanded && filterField.text === ""
-                        glyph: "search"
-                        tip: qsTr("Filter")
-                        onClicked: win.openFilter()
-                    }
-
-                    // Filter input box
-                    Rectangle {
-                        id: filterBox
-                        readonly property bool openBox: !win.tight || win.filterExpanded || filterField.text !== "" || filterField.activeFocus
-                        visible: openBox
-                        Layout.preferredWidth: win.tight ? Math.min(180, Math.max(110, win.width * 0.34))
-                                                         : (filterField.activeFocus || filterField.text !== "" ? 210 : 156)
-                        Layout.preferredHeight: 32
-                        Layout.leftMargin: 4
-                        color: filterField.activeFocus ? theme.elevated : theme.surface
-                        radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
-                        border.color: filterField.activeFocus ? theme.accent : theme.borderSubtle
-                        border.width: 1
-                        Behavior on Layout.preferredWidth { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
-
-                        Glyph {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 9
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 14
-                            height: 14
-                            name: "search"
-                            color: theme.dim
-                        }
-                        TextInput {
-                            id: filterField
-                            objectName: "filterField"
-                            anchors.fill: parent
-                            anchors.leftMargin: 28
-                            anchors.rightMargin: clearFilter.visible ? 26 : 8
-                            verticalAlignment: TextInput.AlignVCenter
-                            color: theme.foreground
-                            selectionColor: theme.accent
-                            selectedTextColor: theme.accentForeground
-                            font.pixelSize: 13
-                            clip: true
-                            selectByMouse: true
-                            onTextChanged: if (!win.syncingFilter) win.folder.filter = text
-                            onActiveFocusChanged: if (!activeFocus && text === "") win.filterExpanded = false
-                            Keys.onEscapePressed: { text = ""; win.filterExpanded = false; win.focusFiles() }
-                            Keys.onDownPressed: win.focusFiles()
-                            onAccepted: win.focusFiles()
-                            Label {
-                                visible: !parent.text
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: qsTr("Filter")
-                                color: theme.dim
-                                font: parent.font
-                            }
-                        }
-                        IconButton {
-                            id: clearFilter
-                            visible: filterField.text !== ""
-                            anchors.right: parent.right
-                            anchors.rightMargin: 3
-                            anchors.verticalCenter: parent.verticalCenter
-                            implicitWidth: 22
-                            implicitHeight: 22
-                            iconSize: 12
-                            glyph: "close"
-                            tip: qsTr("Clear filter")
-                            onClicked: { filterField.text = ""; win.filterExpanded = false; win.focusFiles() }
-                        }
-                    }
-
-                    // Segmented list / grid toggle
-                    Rectangle {
-                        Layout.leftMargin: 4
-                        Layout.preferredWidth: 66
-                        Layout.preferredHeight: 32
-                        radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
-                        color: theme.surface
-                        border.color: theme.borderSubtle
-                        border.width: 1
-
-                        Row {
-                            anchors.centerIn: parent
-                            spacing: 2
-                            IconButton {
-                                implicitWidth: 28
-                                implicitHeight: 26
-                                iconSize: 16
-                                glyph: "list"
-                                tip: qsTr("List view")
-                                active: backend.viewMode === 0
-                                onClicked: backend.viewMode = 0
-                            }
-                            IconButton {
-                                implicitWidth: 28
-                                implicitHeight: 26
-                                iconSize: 16
-                                glyph: "grid"
-                                tip: qsTr("Icon view")
-                                active: backend.viewMode === 1
-                                onClicked: backend.viewMode = 1
-                            }
-                        }
-                    }
-
-                    IconButton {
-                        visible: win.canSplit
-                        glyph: "split"
-                        tip: qsTr("Toggle split view")
-                        active: backend.splitView
-                        onClicked: backend.splitView = !backend.splitView
-                    }
-                    IconButton {
-                        visible: win.canShowPreview
-                        glyph: "preview"
-                        tip: qsTr("Toggle inspector")
-                        active: backend.previewVisible
-                        onClicked: backend.previewVisible = !backend.previewVisible
-                    }
-                    IconButton {
-                        id: moreBtn
-                        glyph: "more"
-                        tip: qsTr("More")
-                        onClicked: mainMenu.popup(moreBtn, moreBtn.width - mainMenu.width, moreBtn.height + 4)
-                    }
+                PathBar {
+                    id: pathBar
+                    objectName: "pathBar"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 110
+                    Layout.preferredHeight: 32
+                    Layout.leftMargin: 8
+                    Layout.rightMargin: 8
+                    onFinished: win.focusFiles()
                 }
 
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    height: 1
-                    color: theme.line
+                IconButton {
+                    visible: !filterField.visible
+                    glyph: "search"
+                    tip: qsTr("Filter")
+                    onClicked: win.openFilter()
                 }
-
-                // Delayed progress runner (determinate when byte totals are known)
-                Item {
-                    id: progress
-                    objectName: "progress"
-                    readonly property bool working: backend.busy || win.folder.loading
-                    property bool shown: false
-                    onWorkingChanged: {
-                        if (working)
-                            delay.restart()
-                        else {
-                            delay.stop()
-                            shown = false
-                        }
-                    }
-                    Timer { id: delay; interval: 220; onTriggered: progress.shown = progress.working }
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    height: 2
-                    clip: true
-                    opacity: shown ? 1 : 0
-                    visible: opacity > 0
-                    Behavior on opacity { NumberAnimation { duration: 150 } }
-
-                    Rectangle {
-                        visible: backend.totalProgress >= 0
-                        height: parent.height
-                        width: parent.width * Math.max(0, backend.totalProgress)
-                        color: theme.accent
-                        Behavior on width { NumberAnimation { duration: 100 } }
-                    }
-                    Rectangle {
-                        id: runner
-                        visible: backend.totalProgress < 0
-                        height: parent.height
-                        width: parent.width * 0.25
-                        radius: 1
-                        color: theme.accent
-                        SequentialAnimation on x {
-                            running: progress.visible && backend.totalProgress < 0
-                            loops: Animation.Infinite
-                            NumberAnimation { from: -runner.width; to: progress.width; duration: 950; easing.type: Easing.InOutSine }
-                        }
-                    }
+                DriftField {
+                    id: filterField
+                    inputName: "filterField"
+                    visible: !win.tight || win.filterExpanded || text !== "" || active
+                    Layout.preferredWidth: win.tight ? Math.min(180, Math.max(120, win.width * 0.34)) : 184
+                    glyph: "search"
+                    hint: qsTr("Filter")
+                    clearable: true
+                    onEdited: if (!win.syncingFilter) win.folder.filter = text
+                    onActiveChanged: if (!active && text === "") win.filterExpanded = false
+                    onEscaped: win.clearFilter()
+                    onAccepted: win.focusFiles()
+                    onMoved: by => { if (by > 0) win.focusFiles() }
+                }
+                SegmentedSwitch {
+                    Layout.leftMargin: 8
+                    Layout.rightMargin: 8
+                    current: backend.viewMode
+                    choices: [
+                        { glyph: "list", tip: qsTr("List") },
+                        { glyph: "grid", tip: qsTr("Icons") }
+                    ]
+                    onPicked: index => backend.viewMode = index
+                }
+                IconButton {
+                    visible: win.canSplit
+                    glyph: "split"
+                    tip: qsTr("Split view")
+                    active: backend.splitView
+                    onClicked: backend.splitView = !backend.splitView
+                }
+                IconButton {
+                    visible: win.canShowPreview
+                    glyph: "preview"
+                    tip: qsTr("Inspector")
+                    active: backend.previewVisible
+                    onClicked: backend.previewVisible = !backend.previewVisible
+                }
+                IconButton {
+                    id: moreBtn
+                    glyph: "more"
+                    tip: qsTr("More")
+                    onClicked: mainMenu.popup(moreBtn, moreBtn.width - mainMenu.width, moreBtn.height + 4)
                 }
             }
 
-            // Tab strip (appears cleanly once 2 or more tabs are open)
-            Rectangle {
-                id: tabBar
-                visible: backend.tabCount > 1
-                Layout.fillWidth: true
-                Layout.preferredHeight: visible ? 34 : 0
-                color: theme.surface
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 6
-                    anchors.rightMargin: 6
-                    spacing: 2
-
-                    ListView {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        orientation: ListView.Horizontal
-                        clip: true
-                        spacing: 2
-                        model: backend.tabs
-                        delegate: Rectangle {
-                            id: tabItem
-                            required property int index
-                            required property var modelData
-                            readonly property bool isCurrent: !!modelData.active
-                            width: Math.min(200, Math.max(100, (ListView.view.width - 8) / Math.max(1, backend.tabCount)))
-                            height: ListView.view.height - 4
-                            y: 2
-                            radius: Math.min(5, theme.radius > 0 ? theme.radius : 4)
-                            color: isCurrent ? theme.background : (tabHover.hovered ? theme.hover : "transparent")
-                            border.color: isCurrent ? theme.line : "transparent"
-                            border.width: 1
-
-                            Rectangle {
-                                visible: tabItem.isCurrent
-                                anchors.bottom: parent.bottom
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                width: Math.max(16, parent.width - 16)
-                                height: 2
-                                radius: 1
-                                color: theme.accent
-                            }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 4
-                                spacing: 4
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: tabItem.modelData.title
-                                    elide: Text.ElideRight
-                                    font.pixelSize: 12
-                                    font.weight: tabItem.isCurrent ? Font.DemiBold : Font.Normal
-                                    color: tabItem.isCurrent ? theme.foreground : theme.dim
-                                }
-                                IconButton {
-                                    visible: tabItem.isCurrent || tabHover.hovered
-                                    implicitWidth: 20
-                                    implicitHeight: 20
-                                    iconSize: 11
-                                    glyph: "close"
-                                    tip: qsTr("Close tab")
-                                    onClicked: backend.closeTab(tabItem.index)
-                                }
-                            }
-                            HoverHandler { id: tabHover }
-                            MouseArea {
-                                anchors.fill: parent
-                                z: -1
-                                cursorShape: Qt.PointingHandCursor
-                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                                onClicked: mouse => {
-                                    if (mouse.button === Qt.MiddleButton)
-                                        backend.closeTab(tabItem.index)
-                                    else
-                                        backend.switchTab(tabItem.index)
-                                }
-                            }
-                        }
-                    }
-
-                    IconButton {
-                        implicitWidth: 26
-                        implicitHeight: 26
-                        iconSize: 14
-                        glyph: "plus"
-                        tip: qsTr("New tab")
-                        onClicked: backend.newTab()
-                    }
-                }
-
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    height: 1
-                    color: theme.line
-                }
-            }
-
-            // Main body: docked sidebar + primary pane (+ optional split pane) + optional inspector
+            // Sidebar, sheets and inspector
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -551,7 +326,6 @@ ApplicationWindow {
                     anchors.fill: parent
                     spacing: 0
 
-                    // Docked sidebar on wide/medium windows
                     PlacesPane {
                         visible: !win.compact && backend.sidebarVisible
                         Layout.preferredWidth: visible ? Math.min(backend.sidebarWidth, Math.floor(win.width * 0.32)) : 0
@@ -559,23 +333,25 @@ ApplicationWindow {
                         onItemMenuRequested: (info, mx, my) => win.showSidebarMenu(info, mx, my)
                     }
 
-                    // Draggable resize splitter for docked sidebar
+                    // The gap beside the sheet resizes the sidebar.
                     Item {
-                        visible: !win.compact && backend.sidebarVisible
-                        Layout.preferredWidth: visible ? 5 : 0
+                        Layout.preferredWidth: 8
                         Layout.fillHeight: true
                         Rectangle {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: 1
-                            height: parent.height
-                            color: splitArea.containsMouse || splitArea.pressed ? theme.accent : theme.line
-                            Behavior on color { ColorAnimation { duration: 100 } }
+                            anchors.centerIn: parent
+                            width: 2
+                            height: 40
+                            radius: 1
+                            color: splitArea.pressed ? theme.accent : theme.faint
+                            opacity: splitArea.containsMouse || splitArea.pressed ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
                         }
                         MouseArea {
                             id: splitArea
                             anchors.fill: parent
+                            enabled: !win.compact && backend.sidebarVisible
                             hoverEnabled: true
-                            cursorShape: Qt.SplitHCursor
+                            cursorShape: enabled ? Qt.SplitHCursor : Qt.ArrowCursor
                             property real startX: 0
                             property int startW: 0
                             onPressed: mouse => {
@@ -586,413 +362,137 @@ ApplicationWindow {
                                 if (!pressed)
                                     return
                                 const curX = mapToItem(win.contentItem, mouse.x, 0).x
-                                const delta = (curX - startX) * (win.rightToLeft ? -1 : 1)
-                                backend.sidebarWidth = Math.round(startW + delta)
+                                backend.sidebarWidth = Math.round(startW + (curX - startX) * (win.rightToLeft ? -1 : 1))
                             }
                         }
                     }
 
-                    // File area (Trash banner + primary pane + optional secondary split pane)
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         spacing: 0
 
-                        // Action banner shown when viewing Trash
-                        Rectangle {
+                        // What can be done in the trash
+                        RowLayout {
                             visible: backend.inTrash
                             Layout.fillWidth: true
-                            Layout.preferredHeight: visible ? 38 : 0
-                            color: theme.subtle
+                            Layout.leftMargin: 8
+                            Layout.preferredHeight: 40
+                            Layout.bottomMargin: 4
+                            spacing: 8
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Deleted files stay here until you empty the trash")
+                                font.pixelSize: 13
+                                color: theme.dim
+                                elide: Text.ElideRight
+                            }
+                            DriftButton {
+                                text: qsTr("Restore")
+                                enabled: win.folder.selectedCount > 0
+                                onClicked: backend.restoreSelected()
+                            }
+                            DriftButton {
+                                text: qsTr("Empty trash")
+                                tone: "danger"
+                                enabled: win.folder.totalCount > 0
+                                onClicked: emptyTrashDialog.open()
+                            }
+                        }
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 14
-                                anchors.rightMargin: 14
-                                spacing: 8
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: qsTr("Items in the trash")
-                                    font.pixelSize: 12
-                                    color: theme.dim
-                                    elide: Text.ElideRight
-                                }
-                                Button {
-                                    text: qsTr("Restore")
-                                    flat: true
-                                    enabled: win.folder.selectedCount > 0
-                                    font.pixelSize: 12
-                                    Material.roundedScale: theme.radius
-                                    Material.foreground: theme.accent
-                                    onClicked: backend.restoreSelected()
-                                }
-                                Button {
-                                    text: qsTr("Empty trash…")
-                                    flat: true
-                                    enabled: win.folder.count > 0
-                                    font.pixelSize: 12
-                                    Material.roundedScale: theme.radius
-                                    Material.foreground: theme.colors.red
-                                    onClicked: emptyTrashDialog.open()
-                                }
-                            }
-                            Rectangle {
-                                anchors.bottom: parent.bottom
-                                width: parent.width
-                                height: 1
-                                color: theme.line
-                            }
+                        TabStrip {
+                            visible: backend.tabCount > 1
+                            z: 1
+                            Layout.fillWidth: true
+                            Layout.leftMargin: theme.panelRadius
+                            // The front tab lies over the sheet's top edge.
+                            Layout.bottomMargin: -1
                         }
 
                         RowLayout {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            spacing: 0
+                            spacing: 8
 
-                            // Primary Pane (index 0)
-                            Item {
-                                id: contentArea
+                            FilePane {
+                                id: firstPane
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                clip: true
-
-                                Rectangle {
-                                    visible: backend.splitView && win.canSplit
-                                    anchors.top: parent.top
-                                    width: parent.width
-                                    height: 2
-                                    z: 6
-                                    color: backend.activePane === 0 ? theme.accent : "transparent"
-                                }
-
-                                Loader {
-                                    id: viewLoader
-                                    anchors.fill: parent
-                                    sourceComponent: backend.viewMode === 0 ? listView : gridView
-                                    onLoaded: (item as Item).forceActiveFocus()
-                                }
-                                Component {
-                                    id: listView
-                                    FileList {
-                                        folder: backend.model
-                                        panePath: backend.path
-                                        paneIndex: 0
-                                        renamingPath: backend.activePane === 0 ? win.renamingPath : ""
-                                        onPaneFocused: p => backend.activePane = p
-                                        onMenuRequested: (row, mx, my) => win.showMenu(row, mx, my)
-                                        onRenameFinished: { win.renamingPath = ""; win.focusFiles() }
-                                    }
-                                }
-                                Component {
-                                    id: gridView
-                                    FileGrid {
-                                        folder: backend.model
-                                        panePath: backend.path
-                                        paneIndex: 0
-                                        renamingPath: backend.activePane === 0 ? win.renamingPath : ""
-                                        onPaneFocused: p => backend.activePane = p
-                                        onMenuRequested: (row, mx, my) => win.showMenu(row, mx, my)
-                                        onRenameFinished: { win.renamingPath = ""; win.focusFiles() }
-                                    }
-                                }
-
-                                // Crisp minimal directional transition on folder change
-                                transform: Translate { id: shift }
-                                ParallelAnimation {
-                                    id: navTransition
-                                    property real distance: 0
-                                    NumberAnimation { target: shift; property: "x"; from: navTransition.distance; to: 0; duration: 120; easing.type: Easing.OutCubic }
-                                    NumberAnimation { target: viewLoader; property: "opacity"; from: 0.65; to: 1; duration: 110; easing.type: Easing.OutCubic }
-                                }
-                                Connections {
-                                    target: backend
-                                    function onPathChanged() {
-                                        win.renamingPath = ""
-                                        const dir = backend.navDirection
-                                        if (dir !== 0 && backend.activePane === 0) {
-                                            navTransition.distance = dir * (win.rightToLeft ? -1 : 1) * 8
-                                            navTransition.restart()
-                                        }
-                                        win.syncFilterFromFolder()
-                                        win.focusFiles()
-                                    }
-                                    function onActivePaneChanged() {
-                                        win.syncFilterFromFolder()
-                                    }
-                                }
-
-                                // Actionable empty, filtered-empty, or error state
-                                ColumnLayout {
-                                    id: message
-                                    readonly property string text: backend.model.error !== "" ? backend.model.error
-                                        : (backend.model.count === 0 && !backend.model.loading
-                                           ? (backend.model.filter !== "" ? qsTr("Nothing matches that filter.") : qsTr("This folder is empty."))
-                                           : "")
-                                    objectName: "message"
-                                    property string shown
-                                    onTextChanged: if (text !== "") shown = text
-                                    anchors.centerIn: parent
-                                    spacing: 10
-                                    opacity: text !== "" ? 1 : 0
-                                    visible: opacity > 0
-                                    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-                                    Glyph {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        Layout.preferredWidth: 36
-                                        Layout.preferredHeight: 36
-                                        name: backend.model.error !== "" ? "warning" : "folder"
-                                        color: theme.dim
-                                        strokeWidth: 1.3
-                                    }
-                                    Label {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        text: message.shown
-                                        color: theme.dim
-                                        font.pixelSize: 14
-                                    }
-                                    RowLayout {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        spacing: 8
-                                        visible: backend.model.error === "" && backend.model.count === 0 && !backend.model.loading
-
-                                        Button {
-                                            visible: backend.model.filter !== ""
-                                            text: qsTr("Clear filter")
-                                            flat: true
-                                            font.pixelSize: 12
-                                            Material.roundedScale: theme.radius
-                                            Material.foreground: theme.accent
-                                            onClicked: { filterField.text = ""; win.filterExpanded = false; win.focusFiles() }
-                                        }
-                                        Button {
-                                            visible: backend.model.filter === "" && !backend.inTrash
-                                            text: qsTr("New folder")
-                                            flat: true
-                                            font.pixelSize: 12
-                                            Material.roundedScale: theme.radius
-                                            Material.foreground: theme.accent
-                                            onClicked: win.startNewFolder()
-                                        }
-                                        Button {
-                                            visible: backend.model.filter === "" && !backend.inTrash
-                                            text: qsTr("Open terminal here")
-                                            flat: true
-                                            font.pixelSize: 12
-                                            Material.roundedScale: theme.radius
-                                            onClicked: backend.openTerminal(backend.path)
-                                        }
-                                    }
-                                }
+                                Layout.preferredWidth: 1
+                                split: secondPane.active
+                                renamingPath: win.renamingPath
+                                onMenuRequested: (row, mx, my) => win.showMenu(row, mx, my)
+                                onRenameFinished: { win.renamingPath = ""; win.focusFiles() }
+                                onNewFolderWanted: { backend.activePane = 0; win.startNewFolder() }
+                                onFilterCleared: { backend.activePane = 0; win.clearFilter() }
                             }
-
-                            // Dual-pane divider + Secondary Pane (index 1)
-                            Rectangle {
-                                visible: backend.splitView && win.canSplit
-                                Layout.preferredWidth: visible ? 1 : 0
+                            Loader {
+                                id: secondPane
+                                active: backend.splitView && win.canSplit
+                                visible: active
+                                Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                color: theme.line
-                            }
-                            ColumnLayout {
-                                visible: backend.splitView && win.canSplit
-                                Layout.fillWidth: visible
-                                Layout.preferredWidth: visible ? 1 : 0
-                                Layout.fillHeight: true
-                                spacing: 0
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 28
-                                    color: theme.surface
-                                    Rectangle {
-                                        anchors.top: parent.top
-                                        width: parent.width
-                                        height: 2
-                                        color: backend.activePane === 1 ? theme.accent : "transparent"
-                                    }
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 10
-                                        anchors.rightMargin: 6
-                                        spacing: 6
-                                        Label {
-                                            Layout.fillWidth: true
-                                            text: backend.secondaryPath
-                                            font.family: theme.monoFont
-                                            font.pixelSize: 11
-                                            color: backend.activePane === 1 ? theme.foreground : theme.dim
-                                            elide: Text.ElideLeft
-                                        }
-                                        IconButton {
-                                            implicitWidth: 22
-                                            implicitHeight: 22
-                                            iconSize: 12
-                                            glyph: "close"
-                                            tip: qsTr("Close split pane")
-                                            onClicked: backend.splitView = false
-                                        }
-                                    }
-                                    Rectangle {
-                                        anchors.bottom: parent.bottom
-                                        width: parent.width
-                                        height: 1
-                                        color: theme.line
-                                    }
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        z: -1
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: { backend.activePane = 1; win.focusFiles() }
-                                    }
-                                }
-
-                                Item {
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    clip: true
-
-                                    Loader {
-                                        id: secondaryViewLoader
-                                        anchors.fill: parent
-                                        active: backend.splitView && win.canSplit
-                                        sourceComponent: backend.viewMode === 0 ? secondaryListView : secondaryGridView
-                                    }
-                                    Component {
-                                        id: secondaryListView
-                                        FileList {
-                                            folder: backend.secondaryModel
-                                            panePath: backend.secondaryPath
-                                            paneIndex: 1
-                                            renamingPath: backend.activePane === 1 ? win.renamingPath : ""
-                                            onPaneFocused: p => backend.activePane = p
-                                            onMenuRequested: (row, mx, my) => win.showMenu(row, mx, my)
-                                            onRenameFinished: { win.renamingPath = ""; win.focusFiles() }
-                                        }
-                                    }
-                                    Component {
-                                        id: secondaryGridView
-                                        FileGrid {
-                                            folder: backend.secondaryModel
-                                            panePath: backend.secondaryPath
-                                            paneIndex: 1
-                                            renamingPath: backend.activePane === 1 ? win.renamingPath : ""
-                                            onPaneFocused: p => backend.activePane = p
-                                            onMenuRequested: (row, mx, my) => win.showMenu(row, mx, my)
-                                            onRenameFinished: { win.renamingPath = ""; win.focusFiles() }
-                                        }
-                                    }
-
-                                    // Empty, filtered-empty, or error state for secondary split pane
-                                    ColumnLayout {
-                                        id: secondaryMessage
-                                        readonly property string text: backend.secondaryModel.error !== "" ? backend.secondaryModel.error
-                                            : (backend.secondaryModel.count === 0 && !backend.secondaryModel.loading
-                                               ? (backend.secondaryModel.filter !== "" ? qsTr("Nothing matches that filter.") : qsTr("This folder is empty."))
-                                               : "")
-                                        property string shown
-                                        onTextChanged: if (text !== "") shown = text
-                                        anchors.centerIn: parent
-                                        spacing: 10
-                                        opacity: text !== "" ? 1 : 0
-                                        visible: opacity > 0
-                                        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-                                        Glyph {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            Layout.preferredWidth: 32
-                                            Layout.preferredHeight: 32
-                                            name: backend.secondaryModel.error !== "" ? "warning" : "folder"
-                                            color: theme.dim
-                                            strokeWidth: 1.3
-                                        }
-                                        Label {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            text: secondaryMessage.shown
-                                            color: theme.dim
-                                            font.pixelSize: 13
-                                        }
-                                        RowLayout {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            spacing: 8
-                                            visible: backend.secondaryModel.error === "" && backend.secondaryModel.count === 0 && !backend.secondaryModel.loading
-
-                                            Button {
-                                                visible: backend.secondaryModel.filter !== ""
-                                                text: qsTr("Clear filter")
-                                                flat: true
-                                                font.pixelSize: 12
-                                                Material.roundedScale: theme.radius
-                                                Material.foreground: theme.accent
-                                                onClicked: {
-                                                    backend.activePane = 1
-                                                    backend.secondaryModel.filter = ""
-                                                    win.syncFilterFromFolder()
-                                                    win.focusFiles()
-                                                }
-                                            }
-                                            Button {
-                                                visible: backend.secondaryModel.filter === ""
-                                                text: qsTr("New folder")
-                                                flat: true
-                                                font.pixelSize: 12
-                                                Material.roundedScale: theme.radius
-                                                Material.foreground: theme.accent
-                                                onClicked: { backend.activePane = 1; win.startNewFolder() }
-                                            }
-                                            Button {
-                                                visible: backend.secondaryModel.filter === ""
-                                                text: qsTr("Open terminal here")
-                                                flat: true
-                                                font.pixelSize: 12
-                                                Material.roundedScale: theme.radius
-                                                onClicked: backend.openTerminal(backend.secondaryPath)
-                                            }
-                                        }
-                                    }
+                                Layout.preferredWidth: 1
+                                sourceComponent: FilePane {
+                                    paneIndex: 1
+                                    split: true
+                                    folder: backend.secondaryModel
+                                    panePath: backend.secondaryPath
+                                    renamingPath: win.renamingPath
+                                    onMenuRequested: (row, mx, my) => win.showMenu(row, mx, my)
+                                    onRenameFinished: { win.renamingPath = ""; win.focusFiles() }
+                                    onNewFolderWanted: { backend.activePane = 1; win.startNewFolder() }
+                                    onFilterCleared: { backend.activePane = 1; win.clearFilter() }
+                                    onCloseWanted: backend.splitView = false
                                 }
                             }
                         }
                     }
 
-                    // Inspector pane on right (hidden automatically when window is narrow)
-                    Rectangle {
-                        visible: win.canShowPreview && backend.previewVisible
-                        Layout.preferredWidth: visible ? 1 : 0
-                        Layout.fillHeight: true
-                        color: theme.line
-                    }
                     PreviewPane {
                         visible: win.canShowPreview && backend.previewVisible
-                        Layout.preferredWidth: visible ? Math.min(264, Math.floor(win.width * 0.28)) : 0
+                        Layout.preferredWidth: visible ? Math.min(280, Math.floor(win.width * 0.28)) : 0
                         Layout.fillHeight: true
                         onOpenWithRequested: paths => openWithDialog.show(paths)
                         onCloseRequested: backend.previewVisible = false
                     }
+                    Item { Layout.preferredWidth: 8; visible: !(win.canShowPreview && backend.previewVisible) }
                 }
 
-                // Responsive overlay sidebar drawer on narrow windows (< 760px)
+                // On a narrow window the sidebar slides over the files.
                 Rectangle {
-                    opacity: win.compact && drawerOpen ? 1 : 0
+                    opacity: win.compact && win.drawerOpen ? 1 : 0
                     visible: opacity > 0
                     anchors.fill: parent
-                    color: Qt.rgba(0, 0, 0, 0.38)
+                    color: Qt.rgba(0, 0, 0, theme.light ? 0.24 : 0.5)
                     z: 20
-                    Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                     MouseArea {
                         anchors.fill: parent
+                        hoverEnabled: true
                         onClicked: win.drawerOpen = false
                     }
                 }
-                PlacesPane {
-                    id: drawerPane
-                    visible: win.compact && (win.drawerOpen || x > -width + 1)
-                    width: Math.min(240, Math.max(190, Math.floor(win.width * 0.65)))
-                    height: parent.height
-                    x: win.drawerOpen ? 0 : -width
+                Rectangle {
+                    id: drawer
+                    visible: win.compact && slide.x !== away
+                    readonly property real away: win.rightToLeft ? width : -width
+                    width: Math.min(256, Math.max(200, Math.floor(win.width * 0.65)))
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
                     z: 21
-                    Behavior on x { enabled: win.compact; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                    onNavigated: win.drawerOpen = false
-                    onItemMenuRequested: (info, mx, my) => win.showSidebarMenu(info, mx, my)
+                    color: theme.surface
+                    transform: Translate {
+                        id: slide
+                        x: win.drawerOpen ? 0 : drawer.away
+                        Behavior on x { enabled: win.compact; NumberAnimation { duration: 220; easing.type: Easing.BezierSpline; easing.bezierCurve: theme.ease } }
+                    }
+                    PlacesPane {
+                        anchors.fill: parent
+                        onNavigated: win.drawerOpen = false
+                        onItemMenuRequested: (info, mx, my) => win.showSidebarMenu(info, mx, my)
+                    }
                     Rectangle {
                         anchors.right: parent.right
                         width: 1
@@ -1003,121 +503,121 @@ ApplicationWindow {
             }
 
             // Status bar
-            Rectangle {
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 30
-                color: theme.surface
-                Rectangle { width: parent.width; height: 1; color: theme.line }
+                Layout.preferredHeight: 32
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                spacing: 16
 
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 14
-                    anchors.rightMargin: 14
-                    spacing: 12
-
+                Label {
+                    objectName: "status"
+                    Layout.fillWidth: !branchTag.visible
+                    Layout.maximumWidth: implicitWidth + 1
+                    font.pixelSize: 12
+                    font.features: ({ "tnum": 1 })
+                    color: win.folder.selectedCount > 0 ? theme.foreground : theme.dim
+                    elide: Text.ElideRight
+                    text: win.folder.selectedCount > 0
+                          ? (win.folder.selectedBytes > 0
+                             ? qsTr("%Ln selected", "", win.folder.selectedCount) + " · " + backend.formatSize(win.folder.selectedBytes)
+                             : qsTr("%Ln selected", "", win.folder.selectedCount))
+                          : (win.folder.filter !== ""
+                             ? qsTr("%1 of %2 items").arg(win.folder.count).arg(win.folder.totalCount)
+                             : qsTr("%Ln items", "", win.folder.count))
+                }
+                Row {
+                    id: branchTag
+                    visible: win.folder.branch !== "" && win.width >= 640
+                    spacing: 4
+                    Glyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 14
+                        height: 14
+                        name: "branch"
+                        color: theme.dim
+                    }
                     Label {
-                        objectName: "status"
-                        Layout.fillWidth: true
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, 200)
+                        text: win.folder.branch
                         font.pixelSize: 12
                         color: theme.dim
-                        elide: Text.ElideRight
-                        text: win.folder.selectedCount > 0
-                              ? (win.folder.selectedBytes > 0
-                                 ? qsTr("%Ln selected", "", win.folder.selectedCount) + " · " + backend.formatSize(win.folder.selectedBytes)
-                                 : qsTr("%Ln selected", "", win.folder.selectedCount))
-                              : (win.folder.filter !== ""
-                                 ? qsTr("%1 of %2 items").arg(win.folder.count).arg(win.folder.totalCount)
-                                 : qsTr("%Ln items", "", win.folder.count))
+                        elide: Text.ElideMiddle
                     }
+                }
+                Item { Layout.fillWidth: true }
 
-                    // Active transfer progress pill (opens cancelable job popover)
-                    Rectangle {
-                        id: jobsPill
-                        visible: backend.jobCount > 0
-                        Layout.preferredWidth: jobsPillRow.implicitWidth + 16
-                        Layout.preferredHeight: 22
-                        radius: Math.min(5, theme.radius > 0 ? theme.radius : 4)
-                        color: jobsHover.hovered ? theme.hover : theme.elevated
-                        border.color: theme.line
-                        border.width: 1
-                        RowLayout {
-                            id: jobsPillRow
-                            anchors.centerIn: parent
-                            spacing: 6
-                            BusyIndicator {
-                                running: jobsPill.visible
-                                implicitWidth: 12
-                                implicitHeight: 12
-                                padding: 0
-                            }
-                            Label {
-                                font.family: theme.monoFont
-                                font.pixelSize: 11
-                                color: theme.foreground
-                                text: backend.totalProgress >= 0
-                                      ? qsTr("%1%").arg(Math.round(backend.totalProgress * 100))
-                                      : qsTr("%Ln active", "", backend.jobCount)
-                            }
-                        }
-                        HoverHandler { id: jobsHover }
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: jobsPopup.opened ? jobsPopup.close() : jobsPopup.open()
-                        }
+                // Shows up only when something takes a while.
+                Spinner {
+                    objectName: "progress"
+                    readonly property bool working: (backend.busy && backend.jobCount === 0) || win.folder.loading
+                    running: false
+                    implicitWidth: 14
+                    implicitHeight: 14
+                    onWorkingChanged: {
+                        running = false
+                        if (working) delay.restart(); else delay.stop()
                     }
+                    Timer { id: delay; interval: 220; onTriggered: parent.running = parent.working }
+                }
 
-                    // Compact grid zoom control when in icon view
-                    RowLayout {
-                        visible: backend.viewMode === 1 && win.width >= 520
-                        spacing: 4
-                        Label {
-                            text: "-"
-                            font.family: theme.monoFont
-                            font.pixelSize: 12
-                            color: theme.dim
-                            MouseArea {
-                                anchors.fill: parent
-                                anchors.margins: -4
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: backend.gridSize = backend.gridSize - 16
-                            }
-                        }
-                        Slider {
-                            from: 84
-                            to: 180
-                            stepSize: 8
-                            value: backend.gridSize
-                            implicitWidth: 72
-                            implicitHeight: 20
-                            onMoved: backend.gridSize = Math.round(value)
+                // A transfer under way; pressing it shows every one of them.
+                AbstractButton {
+                    id: jobsButton
+                    visible: backend.jobCount > 0
+                    Layout.preferredHeight: 24
+                    leftPadding: 8
+                    rightPadding: 8
+                    hoverEnabled: true
+                    Accessible.name: qsTr("Transfers")
+                    background: Rectangle {
+                        radius: theme.smallRadius
+                        color: jobsButton.hovered || jobsPopup.visible ? theme.hover : "transparent"
+                    }
+                    contentItem: Row {
+                        spacing: 8
+                        LevelBar {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 96
+                            value: backend.totalProgress
+                            lively: true
                         }
                         Label {
-                            text: "+"
-                            font.family: theme.monoFont
+                            anchors.verticalCenter: parent.verticalCenter
                             font.pixelSize: 12
-                            color: theme.dim
-                            MouseArea {
-                                anchors.fill: parent
-                                anchors.margins: -4
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: backend.gridSize = backend.gridSize + 16
-                            }
+                            font.features: ({ "tnum": 1 })
+                            text: backend.totalProgress >= 0
+                                  ? qsTr("%1%").arg(Math.round(backend.totalProgress * 100))
+                                  : qsTr("%Ln active", "", backend.jobCount)
                         }
                     }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    onClicked: jobsPopup.opened ? jobsPopup.close() : jobsPopup.open()
+                }
 
-                    BusyIndicator {
-                        visible: backend.busy && backend.jobCount === 0
-                        running: visible
-                        implicitWidth: 16
-                        implicitHeight: 16
-                        padding: 0
+                DriftSlider {
+                    visible: backend.viewMode === 1 && win.width >= 520
+                    from: 84
+                    to: 180
+                    stepSize: 8
+                    value: backend.gridSize
+                    onMoved: backend.gridSize = Math.round(value)
+                    Accessible.name: qsTr("Icon size")
+                }
+                Row {
+                    visible: backend.freeBytes >= 0 && win.width >= 440
+                    spacing: 8
+                    LevelBar {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 48
+                        value: Math.max(0, backend.diskUsed)
+                        color: backend.diskUsed > 0.9 ? theme.colors.red : theme.dim
                     }
-
                     Label {
-                        visible: backend.freeBytes >= 0 && win.width >= 440
-                        font.family: theme.monoFont
+                        anchors.verticalCenter: parent.verticalCenter
                         font.pixelSize: 12
+                        font.features: ({ "tnum": 1 })
                         color: theme.dim
                         text: qsTr("%1 free").arg(backend.formatSize(backend.freeBytes))
                     }
@@ -1125,151 +625,21 @@ ApplicationWindow {
             }
         }
 
-        // Restrained toast notification with optional Undo action
-        Rectangle {
-            id: toast
+        Toast {
             objectName: "toast"
-            property string shown
-            Connections {
-                target: backend
-                function onNoticeChanged() { if (backend.notice !== "") toast.shown = backend.notice }
-            }
-            anchors.right: win.tight ? undefined : parent.right
-            anchors.rightMargin: win.tight ? 0 : 18
-            anchors.horizontalCenter: win.tight ? parent.horizontalCenter : undefined
+            anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 42
-            transform: Translate {
-                y: backend.notice !== "" ? 0 : 8
-                Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-            }
-            width: Math.min(toastRow.implicitWidth + 28, parent.width - 32)
-            height: Math.max(38, toastRow.implicitHeight + 16)
-            radius: Math.min(6, theme.radius > 0 ? theme.radius : 5)
-            color: backend.noticeIsError ? mixColors(theme.background, theme.colors.red, 0.28) : theme.elevated
-            border.color: backend.noticeIsError ? theme.colors.red : theme.line
-            border.width: 1
-            opacity: backend.notice !== "" ? 1 : 0
-            visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-            function mixColors(a, b, t) {
-                return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1)
-            }
-
-            RowLayout {
-                id: toastRow
-                anchors.centerIn: parent
-                width: Math.min(implicitWidth, toast.parent.width - 60)
-                spacing: 10
-
-                Glyph {
-                    Layout.preferredWidth: 15
-                    Layout.preferredHeight: 15
-                    name: backend.noticeIsError ? "warning" : "check"
-                    color: backend.noticeIsError ? theme.colors.red : theme.accent
-                }
-                Label {
-                    Layout.fillWidth: true
-                    text: toast.shown
-                    wrapMode: Text.Wrap
-                    font.pixelSize: 12
-                }
-                Button {
-                    visible: backend.toastCanUndo
-                    text: qsTr("Undo")
-                    flat: true
-                    padding: 4
-                    topInset: 0
-                    bottomInset: 0
-                    font.pixelSize: 12
-                    Material.foreground: theme.accent
-                    onClicked: backend.undoLastAction()
-                }
-            }
+            anchors.bottomMargin: 48
+            room: parent.width - 32
         }
     }
 
-    // Active transfer jobs popover
-    Popup {
+    JobsPopup {
         id: jobsPopup
         objectName: "jobsPopup"
-        x: Math.max(8, win.width - width - 14)
-        y: Math.max(8, win.height - height - 38)
-        width: Math.min(340, win.width - 16)
-        padding: 12
-        Material.roundedScale: theme.radius
-        background: Rectangle {
-            color: theme.elevated
-            border.color: theme.line
-            border.width: 1
-            radius: Math.min(8, theme.radius > 0 ? theme.radius : 6)
-        }
-        ColumnLayout {
-            width: parent.width
-            spacing: 10
-            Label {
-                text: qsTr("Transfers")
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
-            }
-            Repeater {
-                model: backend.jobs
-                delegate: ColumnLayout {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    spacing: 4
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-                        Label {
-                            Layout.fillWidth: true
-                            text: modelData.currentFile ? (modelData.label + " · " + modelData.currentFile) : modelData.label
-                            font.pixelSize: 12
-                            elide: Text.ElideMiddle
-                        }
-                        IconButton {
-                            visible: !!modelData.cancellable
-                            implicitWidth: 22
-                            implicitHeight: 22
-                            iconSize: 12
-                            glyph: "close"
-                            tip: qsTr("Cancel")
-                            onClicked: backend.cancelJob(modelData.id)
-                        }
-                    }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 4
-                        radius: 2
-                        color: theme.line
-                        Rectangle {
-                            height: parent.height
-                            width: modelData.progress >= 0 ? parent.width * modelData.progress : parent.width * 0.35
-                            radius: 2
-                            color: theme.accent
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label {
-                            Layout.fillWidth: true
-                            text: modelData.totalText ? (modelData.doneText + " / " + modelData.totalText) : modelData.doneText
-                            font.family: theme.monoFont
-                            font.pixelSize: 10
-                            color: theme.dim
-                        }
-                        Label {
-                            visible: !!modelData.speedText
-                            text: modelData.speedText || ""
-                            font.family: theme.monoFont
-                            font.pixelSize: 10
-                            color: theme.dim
-                        }
-                    }
-                }
-            }
-        }
+        x: win.rightToLeft ? 8 : Math.max(8, win.width - width - 8)
+        y: Math.max(8, win.height - height - 40)
+        width: Math.min(360, win.width - 16)
     }
 
     // Right click on a file or selection
@@ -1625,129 +995,9 @@ ApplicationWindow {
         ]
     }
 
-    Popup {
+    HelpSheet {
         id: help
         objectName: "help"
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        focus: true
-        padding: 22
-        width: Math.min(480, Overlay.overlay ? Overlay.overlay.width - 32 : 480)
-        height: Math.min(helpCol.implicitHeight + 48, Overlay.overlay ? Overlay.overlay.height - 32 : 560)
-        Material.roundedScale: theme.radius
-        enter: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.97; to: 1; duration: 150; easing.type: Easing.OutCubic }
-            }
-        }
-        exit: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; to: 0; duration: 100; easing.type: Easing.InCubic }
-                NumberAnimation { property: "scale"; to: 0.98; duration: 100; easing.type: Easing.InCubic }
-            }
-        }
-        background: Rectangle {
-            color: theme.elevated
-            border.color: theme.line
-            radius: Math.min(8, theme.radius > 0 ? theme.radius : 6)
-        }
-
-        SmoothScroller { id: helpScroller; view: helpFlick }
-
-        Flickable {
-            id: helpFlick
-            anchors.fill: parent
-            contentHeight: helpCol.implicitHeight
-            clip: true
-            interactive: false
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: DriftScrollBar {}
-
-            WheelHandler {
-                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                onWheel: event => helpScroller.wheel(event)
-            }
-
-            ColumnLayout {
-                id: helpCol
-                width: parent.width
-                spacing: 7
-                LayoutMirroring.enabled: win.rightToLeft
-                LayoutMirroring.childrenInherit: true
-
-                Label {
-                    text: qsTr("Keyboard shortcuts")
-                    font.pixelSize: 16
-                    font.weight: Font.DemiBold
-                    Layout.bottomMargin: 6
-                }
-                Repeater {
-                    model: [
-                        { keys: "Ctrl+K", action: qsTr("Command palette") },
-                        { keys: "Ctrl+Shift+F", action: qsTr("Search subfolders") },
-                        { keys: "F3 / Ctrl+\\", action: qsTr("Toggle split view") },
-                        { keys: "Alt+← / Alt+→", action: qsTr("Back and forward") },
-                        { keys: "Alt+↑ / Backspace", action: qsTr("Up one folder") },
-                        { keys: "Ctrl+T / Ctrl+W", action: qsTr("New tab and close tab") },
-                        { keys: "Ctrl+Tab", action: qsTr("Switch tabs") },
-                        { keys: "Ctrl+B / Ctrl+I", action: qsTr("Sidebar and inspector") },
-                        { keys: "Ctrl+L", action: qsTr("Type a path") },
-                        { keys: "Ctrl+F", action: qsTr("Filter this folder") },
-                        { keys: "Ctrl+1 / Ctrl+2", action: qsTr("List view and icon view") },
-                        { keys: "Ctrl++ / Ctrl+-", action: qsTr("Resize icons") },
-                        { keys: "Ctrl+H", action: qsTr("Show or hide hidden files") },
-                        { keys: "Ctrl+D", action: qsTr("Pin or unpin folder") },
-                        { keys: "Ctrl+Z / Ctrl+Shift+Z", action: qsTr("Undo and redo") },
-                        { keys: "Ctrl+A", action: qsTr("Select everything") },
-                        { keys: "Ctrl+C / X / V", action: qsTr("Copy, cut and paste") },
-                        { keys: "Ctrl+Shift+C", action: qsTr("Copy path") },
-                        { keys: "Ctrl+Shift+D", action: qsTr("Duplicate") },
-                        { keys: "F6", action: qsTr("Move to other pane") },
-                        { keys: "F2", action: qsTr("Rename or batch rename") },
-                        { keys: "Delete", action: qsTr("Move to the trash") },
-                        { keys: "Shift+Delete", action: qsTr("Delete permanently") },
-                        { keys: "Ctrl+Shift+N", action: qsTr("New folder") },
-                        { keys: "Ctrl+Alt+N", action: qsTr("New file") },
-                        { keys: "Alt+Enter", action: qsTr("Properties") },
-                        { keys: "F4", action: qsTr("Open a terminal here") },
-                        { keys: "F5", action: qsTr("Refresh") },
-                        { keys: "F1", action: qsTr("Show or hide this list") },
-                        { keys: "Ctrl+Q", action: qsTr("Quit") }
-                    ]
-                    delegate: RowLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        spacing: 12
-                        Item {
-                            Layout.preferredWidth: 152
-                            Layout.preferredHeight: 22
-                            Rectangle {
-                                width: Math.min(parent.width, keyLabel.implicitWidth + 14)
-                                height: parent.height
-                                radius: 4
-                                color: theme.background
-                                border.color: theme.line
-                                border.width: 1
-                                Label {
-                                    id: keyLabel
-                                    anchors.centerIn: parent
-                                    text: modelData.keys
-                                    font.family: theme.monoFont
-                                    font.pixelSize: 11
-                                    color: theme.accent
-                                }
-                            }
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            text: modelData.action
-                            font.pixelSize: 12
-                            elide: Text.ElideRight
-                        }
-                    }
-                }
-            }
-        }
+        onClosed: win.focusFiles()
     }
 }

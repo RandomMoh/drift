@@ -8,6 +8,8 @@ Item {
     property string path
     property bool preview: false
     property bool isLink: false
+    // Drawn as an empty folder, never asked what is inside.
+    property bool bare: false
 
     function tintFor(k) {
         switch (k) {
