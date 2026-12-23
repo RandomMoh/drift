@@ -24,6 +24,10 @@
         <file alias="JobsPopup.qml">JobsPopup.qml</file>
         <file alias="HelpSheet.qml">HelpSheet.qml</file>
         <file alias="RenameField.qml">RenameField.qml</file>
+        <file alias="QuickLook.qml">QuickLook.qml</file>
+        <file alias="SpaceMapView.qml">SpaceMapView.qml</file>
+        <file alias="MarkRow.qml">MarkRow.qml</file>
+        <file alias="Shelf.qml">Shelf.qml</file>
         <file alias="PanelRow.qml">PanelRow.qml</file>
         <file alias="OverlayPanel.qml">OverlayPanel.qml</file>
         <file alias="MakeupBar.qml">MakeupBar.qml</file>

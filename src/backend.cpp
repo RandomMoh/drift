@@ -26,6 +26,8 @@
 #include "dragpreview.h"
 #include "fuzzy.h"
 #include "kinds.h"
+#include "look.h"
+#include "marks.h"
 
 namespace {
 
@@ -65,7 +67,7 @@ QString computeBatchTarget(const QString &oldName, bool isDir, const QString &fi
 Backend::Backend(const QString &settingsFile, const QString &startPath, bool useSystemBus, QObject *parent)
     : QObject(parent), m_drives(useSystemBus) {
     m_settings.reset(settingsFile.isEmpty() ? new QSettings("drift", "drift") : new QSettings(settingsFile, QSettings::IniFormat));
-    m_viewMode = m_settings->value("viewMode", 0).toInt();
+    m_viewMode = std::clamp(m_settings->value("viewMode", 0).toInt(), 0, 2);
     m_sidebarVisible = m_settings->value("sidebarVisible", true).toBool();
     m_sidebarWidth = std::clamp(m_settings->value("sidebarWidth", 240).toInt(), 170, 340);
     m_previewVisible = m_settings->value("previewVisible", false).toBool();
@@ -73,6 +75,8 @@ Backend::Backend(const QString &settingsFile, const QString &startPath, bool use
     m_restoreSession = m_settings->value("restoreSession", true).toBool();
     m_bookmarks = m_settings->value("bookmarks").toStringList();
     m_recentPaths = m_settings->value("recentPaths").toStringList();
+    m_shelf = m_settings->value("shelf").toStringList();
+    tidyShelf();
     const bool showHidden = m_settings->value("showHidden", false).toBool();
     const int sortCol = m_settings->value("sortColumn", 0).toInt();
     const bool sortDesc = m_settings->value("sortDescending", false).toBool();
@@ -90,6 +94,8 @@ Backend::Backend(const QString &settingsFile, const QString &startPath, bool use
         m_settings->setValue("sortDescending", m_model.sortDescending());
     });
     connect(&m_model, &FolderModel::countChanged, this, &Backend::refreshFree);
+    connect(&m_model, &FolderModel::contentsChanged, &m_map, &SpaceMap::rescan);
+    connect(&m_secondaryModel, &FolderModel::contentsChanged, &m_secondaryMap, &SpaceMap::rescan);
     connect(&m_secondaryModel, &FolderModel::countChanged, this, &Backend::refreshFree);
 
     m_noticeTimer.setSingleShot(true);
@@ -444,6 +450,84 @@ QVariantList Backend::bookmarks() const {
 bool Backend::isBookmarked(const QString &path) const {
     const QString target = path.isEmpty() ? activePath() : QDir::cleanPath(path);
     return m_bookmarks.contains(target);
+}
+
+QVariantList Backend::shelf() const {
+    Kinds::ByName kinds;
+    QVariantList out;
+    for (const QString &path : m_shelf) {
+        const QFileInfo info(path);
+        out << QVariantMap{{"path", path}, {"name", folderTitle(path)}, {"kind", info.isDir() ? QStringLiteral("folder") : kinds.of(info)},
+                           {"mark", Marks::of(path)}};
+    }
+    return out;
+}
+
+void Backend::setShelf(QStringList paths) {
+    paths.removeDuplicates();
+    if (paths == m_shelf)
+        return;
+    m_shelf = paths;
+    m_settings->setValue("shelf", m_shelf);
+    emit shelfChanged();
+}
+
+void Backend::tidyShelf() {
+    QStringList there;
+    for (const QString &path : std::as_const(m_shelf))
+        if (const QFileInfo info(path); info.exists() || info.isSymLink())
+            there << path;
+    setShelf(there);
+}
+
+void Backend::shelve(const QStringList &paths) {
+    QStringList next = m_shelf;
+    for (const QString &path : paths)
+        next << normalized(path);
+    setShelf(next);
+}
+
+void Backend::shelveSelected() {
+    const QStringList picked = activeModel()->selectedPaths();
+    const bool all = std::all_of(picked.begin(), picked.end(), [this](const QString &p) { return m_shelf.contains(p); });
+    if (!all) {
+        shelve(picked);
+        return;
+    }
+    QStringList next = m_shelf;
+    for (const QString &path : picked)
+        next.removeAll(path);
+    setShelf(next);
+}
+
+void Backend::unshelve(const QString &path) {
+    QStringList next = m_shelf;
+    next.removeAll(path);
+    setShelf(next);
+}
+
+void Backend::clearShelf() {
+    setShelf({});
+}
+
+void Backend::takeFromShelf(bool copy) {
+    tidyShelf();
+    startTransfer(m_shelf, activePath(), copy, int(FileOps::ConflictPolicy::KeepBoth), false);
+}
+
+void Backend::markSelected(const QString &color) {
+    QStringList done;
+    QString refused;
+    for (const QString &path : activeModel()->selectedPaths()) {
+        if (Marks::set(path, color))
+            done << path;
+        else if (refused.isEmpty())
+            refused = QFileInfo(path).fileName();
+    }
+    m_model.setMark(done, color);
+    m_secondaryModel.setMark(done, color);
+    if (!refused.isEmpty())
+        notify(tr("%1 can't be marked: its disk doesn't keep colors, or it isn't yours to change.").arg(refused), true);
 }
 
 void Backend::saveBookmarks() {
@@ -1054,6 +1138,7 @@ void Backend::startTransfer(const QStringList &sources, const QString &target, b
                 reloadIfShowing(QFileInfo(s).absolutePath());
             if (pasted && !copy && r.error.isEmpty() && !r.cancelled)
                 QGuiApplication::clipboard()->clear();
+            tidyShelf();
         });
 }
 
@@ -1148,6 +1233,7 @@ void Backend::trashPaths(const QStringList &paths) {
         process->deleteLater();
         refresh();
         refreshFree();
+        tidyShelf();
     });
     process->start("gio", QStringList{"trash", "--"} + paths);
 }
@@ -1873,6 +1959,36 @@ QVariantMap Backend::previewData(const QString &path) const {
 
 QString Backend::formatSize(qint64 bytes) const {
     return QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeSIFormat);
+}
+
+void Backend::lookAt(const QString &path) {
+    const quint64 gen = ++m_lookGen;
+    if (path.isEmpty()) {
+        m_look.clear();
+        emit lookChanged();
+        return;
+    }
+    const FolderModel *model = activeModel();
+    const QString kind = model->entryAt(model->indexOfPath(path)).kind;
+    QtConcurrent::run(Look::read, path, kind).then(this, [this, gen](const QVariantMap &look) {
+        if (gen != m_lookGen)
+            return;
+        m_look = look;
+        emit lookChanged();
+    });
+}
+
+QString Backend::pageSource(const QString &path, int page, const QString &stamp) const {
+    return QStringLiteral("image://page/%1/%2/%3").arg(QString::fromLatin1(path.toUtf8().toBase64(QByteArray::Base64UrlEncoding))).arg(page).arg(stamp);
+}
+
+void Backend::tintCode(QQuickTextDocument *document, const QString &suffix, const QColor &comment, const QColor &string,
+                       const QColor &number, const QColor &keyword) const {
+    if (!document || !document->textDocument())
+        return;
+    qDeleteAll(document->textDocument()->findChildren<QSyntaxHighlighter *>());
+    if (!suffix.isEmpty())
+        new CodeTint(document->textDocument(), suffix, {comment, string, number, keyword});
 }
 
 QString Backend::thumbSource(const QString &path, const QString &stamp) const {

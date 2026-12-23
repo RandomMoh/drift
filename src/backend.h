@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QQuickTextDocument>
 #include <QColor>
 #include <QElapsedTimer>
 #include <QFutureWatcher>
@@ -16,6 +17,7 @@
 #include "fileops.h"
 #include "foldermodel.h"
 #include "searcher.h"
+#include "spacemap.h"
 
 // Where the window is, what it can do there, and the work that follows a click.
 class Backend : public QObject {
@@ -60,6 +62,12 @@ class Backend : public QObject {
     Q_PROPERTY(int activeTab READ activeTab NOTIFY tabsChanged)
     Q_PROPERTY(int tabCount READ tabCount NOTIFY tabsChanged)
     Q_PROPERTY(QVariantList bookmarks READ bookmarks NOTIFY bookmarksChanged)
+    // Files put aside to copy or move later: [{path, name, kind}].
+    // What quick look shows (see Look::read), empty while it is closed.
+    Q_PROPERTY(QVariantMap look READ look NOTIFY lookChanged)
+    Q_PROPERTY(SpaceMap *spaceMap READ spaceMap CONSTANT)
+    Q_PROPERTY(SpaceMap *secondarySpaceMap READ secondarySpaceMap CONSTANT)
+    Q_PROPERTY(QVariantList shelf READ shelf NOTIFY shelfChanged)
     Q_PROPERTY(QStringList recentPaths READ recentPaths NOTIFY recentPathsChanged)
     Q_PROPERTY(QString measuredPath READ measuredPath NOTIFY folderSizeChanged)
     Q_PROPERTY(qint64 measuredBytes READ measuredBytes NOTIFY folderSizeChanged)
@@ -123,6 +131,10 @@ public:
     int activeTab() const { return m_activeTab; }
     int tabCount() const { return m_tabs.size(); }
     QVariantList bookmarks() const;
+    QVariantMap look() const { return m_look; }
+    SpaceMap *spaceMap() { return &m_map; }
+    SpaceMap *secondarySpaceMap() { return &m_secondaryMap; }
+    QVariantList shelf() const;
     QStringList recentPaths() const { return m_recentPaths; }
     QString measuredPath() const { return m_measuredPath; }
     qint64 measuredBytes() const { return m_measuredBytes; }
@@ -163,6 +175,15 @@ public:
     Q_INVOKABLE bool addBookmarks(const QStringList &paths);
     Q_INVOKABLE void removeBookmark(const QString &path);
 
+    // The shelf.
+    Q_INVOKABLE void shelve(const QStringList &paths);
+    // Puts the selection on the shelf, or takes it off when all of it is there.
+    Q_INVOKABLE void shelveSelected();
+    Q_INVOKABLE void unshelve(const QString &path);
+    Q_INVOKABLE void clearShelf();
+    // Copies or moves everything on it into the open folder.
+    Q_INVOKABLE void takeFromShelf(bool copy);
+
     // Opening.
     Q_INVOKABLE void activate(int row);
     Q_INVOKABLE void activateInPane(int pane, int row);
@@ -183,6 +204,8 @@ public:
     Q_INVOKABLE void moveToOtherPane();
     Q_INVOKABLE void cancelJob(int id);
     Q_INVOKABLE void duplicateSelected();
+    // Marks the selection with a color, or takes the mark off.
+    Q_INVOKABLE void markSelected(const QString &color);
     Q_INVOKABLE void copyPath(const QString &path = {});
     Q_INVOKABLE void trashSelected();
     Q_INVOKABLE void restoreSelected();
@@ -205,6 +228,11 @@ public:
 
     Q_INVOKABLE void measureFolderSize(const QString &path);
     Q_INVOKABLE void requestPreview(const QString &path);
+    // Reads what quick look shows of a file; an empty path lets go of it.
+    Q_INVOKABLE void lookAt(const QString &path);
+    Q_INVOKABLE QString pageSource(const QString &path, int page, const QString &stamp) const;
+    Q_INVOKABLE void tintCode(QQuickTextDocument *document, const QString &suffix, const QColor &comment, const QColor &string,
+                              const QColor &number, const QColor &keyword) const;
     Q_INVOKABLE QVariantMap properties(const QString &path) const;
     Q_INVOKABLE QVariantMap previewData(const QString &path) const;
     Q_INVOKABLE QVariantMap trashInfo(const QString &path) const;
@@ -240,6 +268,8 @@ signals:
     void tabsChanged();
     void bookmarksChanged();
     void recentPathsChanged();
+    void shelfChanged();
+    void lookChanged();
     void folderSizeChanged();
     void previewInfoChanged();
 
@@ -280,6 +310,9 @@ private:
     void syncActiveTab();
     void saveSession();
     void saveBookmarks();
+    void setShelf(QStringList paths);
+    // Forgets what is no longer where it was.
+    void tidyShelf();
     void syncClipboardCut();
     void refreshFree();
     void notify(const QString &text, bool isError = false, bool toastUndo = false);
@@ -301,6 +334,9 @@ private:
     FolderModel m_model;
     FolderModel m_secondaryModel;
     Drives m_drives;
+    SpaceMap m_map, m_secondaryMap;
+    QVariantMap m_look;
+    quint64 m_lookGen = 0;
     FileSearcher m_searcher;
     std::unique_ptr<QSettings> m_settings;
     QString m_path;
@@ -313,6 +349,7 @@ private:
     QList<Tab> m_tabs;
     int m_activeTab = 0;
     QStringList m_bookmarks;
+    QStringList m_shelf;
     QStringList m_recentPaths;
     int m_viewMode = 0;
     bool m_sidebarVisible = true;

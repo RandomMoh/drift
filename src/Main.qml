@@ -45,7 +45,7 @@ ApplicationWindow {
                                    || propertiesDialog.visible || openWithDialog.visible
                                    || searchOverlay.visible || commandPalette.visible
                                    || conflictDialog.visible || deleteDialog.visible
-                                   || emptyTrashDialog.visible || help.visible
+                                   || emptyTrashDialog.visible || help.visible || quickLook.visible
 
     onCompactChanged: if (!compact) drawerOpen = false
 
@@ -66,8 +66,22 @@ ApplicationWindow {
             batchRenameDialog.show(paths)
             return
         }
-        if (paths.length === 1)
-            renamingPath = paths[0]
+        if (paths.length !== 1)
+            return
+        // The map has no line to type on.
+        if (backend.viewMode === 2) {
+            const name = paths[0].split("/").pop()
+            nameDialog.mode = "rename"
+            nameDialog.heading = qsTr("Rename")
+            nameDialog.okText = qsTr("Rename")
+            nameDialog.original = name
+            nameDialog.initial = name
+            nameDialog.isFolder = folder.singleSelectedIsDir
+            nameDialog.target = paths[0]
+            nameDialog.open()
+            return
+        }
+        renamingPath = paths[0]
     }
     function startNewFolder() {
         nameDialog.mode = "folder"
@@ -150,6 +164,8 @@ ApplicationWindow {
         case "newTab": backend.newTab(); break
         case "viewList": backend.viewMode = 0; break
         case "viewIcons": backend.viewMode = 1; break
+        case "viewMap": backend.viewMode = 2; break
+        case "quickLook": quickLook.openLook(); break
         case "toggleSplit": backend.splitView = !backend.splitView; break
         case "togglePreview": backend.previewVisible = !backend.previewVisible; break
         case "toggleSidebar": win.toggleSidebar(); break
@@ -158,6 +174,7 @@ ApplicationWindow {
         case "newFile": win.startNewFile(); break
         case "openTerminal": backend.openTerminal(); break
         case "toggleHidden": folder.showHidden = !folder.showHidden; break
+        case "shelve": backend.shelveSelected(); break
         case "toggleBookmark": backend.toggleBookmark(); break
         case "undo": backend.undoLastAction(); break
         case "redo": backend.redoLastAction(); break
@@ -184,6 +201,9 @@ ApplicationWindow {
     Shortcut { sequence: "F6"; enabled: !win.typing && backend.splitView; onActivated: backend.moveToOtherPane() }
     Shortcut { sequence: "Ctrl+1"; onActivated: backend.viewMode = 0 }
     Shortcut { sequence: "Ctrl+2"; onActivated: backend.viewMode = 1 }
+    Shortcut { sequence: "Ctrl+3"; onActivated: backend.viewMode = 2 }
+    // A space inside a name being typed belongs to the name.
+    Shortcut { sequence: "Space"; enabled: !win.typing && !win.folder.typingName; onActivated: quickLook.openLook() }
     Shortcut { sequence: "Ctrl+B"; onActivated: win.toggleSidebar() }
     Shortcut { sequence: "Ctrl+I"; onActivated: backend.previewVisible = !backend.previewVisible }
     Shortcut { sequence: "Ctrl+T"; onActivated: backend.newTab() }
@@ -208,6 +228,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+X"; enabled: !win.typing; onActivated: backend.cutSelected() }
     Shortcut { sequence: "Ctrl+V"; enabled: !win.typing; onActivated: win.startPaste("") }
     Shortcut { sequence: "Ctrl+Shift+C"; enabled: !win.typing; onActivated: backend.copyPath() }
+    Shortcut { sequence: "Ctrl+S"; enabled: !win.typing && !backend.inTrash; onActivated: backend.shelveSelected() }
     Shortcut { sequence: "Ctrl+Shift+D"; enabled: !win.typing; onActivated: backend.duplicateSelected() }
     Shortcut { sequence: "Alt+Return"; enabled: !win.typing; onActivated: win.showProperties("") }
     Shortcut { sequence: "F2"; enabled: !win.typing; onActivated: win.startRename() }
@@ -293,7 +314,8 @@ ApplicationWindow {
                     current: backend.viewMode
                     choices: [
                         { glyph: "list", tip: qsTr("List") },
-                        { glyph: "grid", tip: qsTr("Icons") }
+                        { glyph: "grid", tip: qsTr("Icons") },
+                        { glyph: "map", tip: qsTr("Space map") }
                     ]
                     onPicked: index => backend.viewMode = index
                 }
@@ -503,6 +525,29 @@ ApplicationWindow {
                 }
             }
 
+            // Slides up once something is on it.
+            Item {
+                id: shelfRoom
+                readonly property bool open: backend.shelf.length > 0
+                Layout.fillWidth: true
+                Layout.preferredHeight: open ? 56 : 0
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                visible: open
+                Shelf {
+                    id: shelf
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    y: 8
+                }
+                onOpenChanged: if (open) rise.restart()
+                ParallelAnimation {
+                    id: rise
+                    NumberAnimation { target: shelf; property: "y"; from: 24; to: 8; duration: 200; easing.type: Easing.BezierSpline; easing.bezierCurve: theme.ease }
+                    NumberAnimation { target: shelf; property: "opacity"; from: 0; to: 1; duration: 160; easing.type: Easing.OutCubic }
+                }
+            }
+
             // Status bar
             RowLayout {
                 Layout.fillWidth: true
@@ -655,6 +700,7 @@ ApplicationWindow {
         readonly property bool pinned: backend.bookmarks.length >= 0 && firstPath !== "" && backend.isBookmarked(firstPath)
 
         DriftMenuItem { glyph: "external"; text: qsTr("Open"); shortcutText: "↵"; onTriggered: backend.openSelected() }
+        DriftMenuItem { glyph: "eye"; text: qsTr("Quick look"); shortcutText: qsTr("Space"); visible: fileMenu.single; onTriggered: quickLook.openLook() }
         DriftMenuItem {
             glyph: "tab"
             text: qsTr("Open in new tab")
@@ -722,6 +768,9 @@ ApplicationWindow {
             onTriggered: win.startPaste(fileMenu.firstPath)
         }
         DriftMenuItem { glyph: "link"; text: qsTr("Copy path"); shortcutText: "Ctrl+⇧C"; onTriggered: backend.copyPath() }
+        DriftMenuItem { glyph: "shelf"; text: qsTr("Put on the shelf"); shortcutText: "Ctrl+S"; visible: !backend.inTrash; onTriggered: backend.shelveSelected() }
+        DriftMenuSeparator { visible: !backend.inTrash }
+        MarkRow { visible: !backend.inTrash; current: win.folder.selectedMark; onPicked: color => backend.markSelected(color) }
         DriftMenuSeparator {}
         DriftMenuItem {
             glyph: "archive"
@@ -994,6 +1043,12 @@ ApplicationWindow {
             DriftButton { text: qsTr("Cancel"); onClicked: emptyTrashDialog.reject() },
             DriftButton { text: qsTr("Empty trash"); tone: "danger"; onClicked: emptyTrashDialog.accept() }
         ]
+    }
+
+    QuickLook {
+        id: quickLook
+        folder: win.folder
+        onClosed: win.focusFiles()
     }
 
     HelpSheet {
