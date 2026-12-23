@@ -6,14 +6,14 @@ Drift is a point-and-click file manager for Omarchy (Arch, Hyprland). C++17 and 
 
 | What | Where |
 | --- | --- |
-| Project | `~/Work/drift` (git, branch `main`, no remote) |
+| Project | `~/Work/drift` (git, branch `main`, remote `origin` on GitHub, public) |
 | Binary | `~/.local/bin/drift` |
 | Launcher entry | `~/.local/share/applications/drift.desktop` |
 | Icon | `~/.local/share/icons/hicolor/scalable/apps/drift.svg` |
 | Default for folders | `inode/directory=drift.desktop` in `~/.config/mimeapps.list` |
 | Shortcuts | end of `~/.config/hypr/bindings.lua`: Super+Shift+F opens Drift, Super+Alt+Shift+F opens it in the terminal's current directory |
 | Backup of that file | `~/.config/hypr/bindings.lua.bak.1797505059` |
-| Saved settings | QSettings `drift/drift` (view mode, hidden files, sort) |
+| Saved settings | QSettings `drift/drift` (view, sort, tabs, pins, shelf) |
 | Build output | `build/` (ignored by git) |
 
 Undo the system changes: delete the last three lines of `bindings.lua` and run `xdg-mime default folio.desktop inode/directory`.
@@ -24,25 +24,34 @@ C++ (`src/`):
 - `main.cpp` sets up the app, single-instance IPC (`QLocalServer`), and hands `backend`, `theme` and `translator` to QML.
 - `backend.*` holds app state and actions: tabs + session restore, dual-pane split view, navigation history, pinned bookmarks, recent paths, clipboard, chunked transfer jobs with cancel/conflict policy, drag-drop, duplicate, undo/redo stack, trash/restore, batch rename, async folder size, archives, open-with, preview metadata, new folder/file, permissions, toasts.
 - `foldermodel.*` is the list model for one folder: async read, disk watching, sorting, filter, selection, reactive selection properties, cut markers, type-ahead, drag-select.
-- `searcher.*` runs cancellable async recursive filename searches across subfolders.
-- `drives.*` lists and mounts disks over UDisks2 on D-Bus (with cached space metrics) and watches GVfs mounts under `/run/user/$UID/gvfs`.
-- `desktopapps.*` discovers installed `.desktop` applications for "Open with..." and parses FreeDesktop `.trashinfo` files.
-- `fileops.*` does chunked progress copy/move (preserving relative symlinks), recursive size measurement, remove, path joining, and unique names.
-- `thumbnails.*` provides async disk-cached (`~/.cache/thumbnails/normal/`) image, video, and PDF thumbnails as `image://thumb/...`.
-- `theme.*` reads the palette from Omarchy and derives the shades; `translator.*` follows the Omarchy language.
+- `searcher.*` runs cancellable recursive filename searches.
+- `spacemap.*` weighs a folder off the GUI thread and cuts it into blocks for the space map.
+- `look.*` reads what quick look shows (`Look::read`), draws PDF pages (`image://page/...`) and colors code.
+- `peek.*` draws what sticks out of folders and the first lines on pages (`image://peek/...`).
+- `thumbnails.*` caches image, video and PDF previews in `~/.cache/thumbnails` (`image://thumb/...`).
+- `dragpreview.*` draws the card under the pointer while dragging (`image://drag/...`).
+- `kinds.*` is the one place that says what kind a file is. `marks.*` keeps the color of a file in the `user.drift.color` attribute. `fuzzy.*` matches a few letters to a name.
+- `drives.*` lists and mounts disks over UDisks2 and watches GVfs mounts.
+- `desktopapps.*` finds apps for "Open with" and reads `.trashinfo` files.
+- `fileops.*` copies, moves, measures and removes files.
+- `portal.*` is the system file dialog (xdg-desktop-portal) and `org.freedesktop.FileManager1`.
+- `theme.*` reads the Omarchy palette and names every shade used in QML. `translator.*` follows the Omarchy language.
 
 QML (`src/`, all listed in `resources.qrc`):
-- `Main.qml` is the window, responsive toolbar, tab strip, dual-pane host, overlay drawer, trash banner, transfer popover, shortcuts, menus and dialogs.
-- `FileList.qml` and `FileGrid.qml` are the two views (with inline rename and drag-drop). `PlacesPane.qml` is the sidebar. `PathBar.qml` is the breadcrumbs. `PreviewPane.qml` is the right-hand inspector.
-- `NameDialog.qml`, `BatchRenameDialog.qml`, `PropertiesDialog.qml`, `OpenWithDialog.qml`, `SearchOverlay.qml`, and `CommandPalette.qml` are modals/overlays.
-- `SmoothScroller.qml` (wheel glide) and `BandHandler.qml` (drag-select) are small helpers.
-- `Glyph.qml`, `IconButton.qml` and `FileIcon.qml` are drawn icons and buttons.
+- Windows: `Main.qml`, and `ChooserWindow.qml` for the file dialog.
+- Views: `FilePane.qml` holds one of `FileList`, `FileGrid` or `SpaceMapView`. Around it are `PlacesPane` (sidebar), `PathBar`, `TabStrip`, `PreviewPane` (inspector) and `Shelf`.
+- Over the window: `QuickLook`, `CommandPalette` and `SearchOverlay` (both on `OverlayPanel` and `PanelRow`), `HelpSheet`, `JobsPopup`, `Toast`.
+- Dialogs: `NameDialog`, `BatchRenameDialog`, `PropertiesDialog`, `OpenWithDialog` and the questions in `Main.qml`, all on `DriftDialog`.
+- Controls: `DriftButton`, `DriftField`, `DriftCheck`, `DriftSlider`, `DriftMenu`, `DriftTip`, `IconButton`, `SegmentedSwitch`, `Stepper`, `Keycaps`, `Spinner`, `LevelBar`, `MakeupBar`, `FactList`, `MarkRow`. Use these rather than Material's own.
+- Drawn things: `Glyph` (line icons), `FileIcon` (folders and sheets).
+
+The look: a drawer of files. One neutral ramp, one accent used rarely, hairlines instead of shadows. The thin level bar always means "how much of the whole". Color belongs to files, not to buttons.
 
 Other:
-- `tests/drift_tests.cpp` has 33 tests, including a real-window test.
+- `tests/drift_tests.cpp` has every test. Each case is its own `ctest` entry, so they run side by side; `Rig` opens the real window.
 - `src/i18n/en.json` is the string list; `da.json` is Danish.
-- `share/` has the `.desktop` file and icon. `docs/screenshot.png` is the README image.
-- `.github/workflows/test.yml` is CI.
+- `share/` has the `.desktop` file and icon. `docs/` has the README images, taken with made-up files.
+- `.github/workflows/test.yml` is CI. It lists its Arch packages itself.
 
 ## Not done
 
