@@ -28,10 +28,12 @@ DriftDialog {
             { keys: "Ctrl+Shift+N", action: qsTr("New folder") },
             { keys: "Ctrl+Alt+N", action: qsTr("New file") },
             { keys: "Ctrl+A", action: qsTr("Select everything") },
+            { keys: "Ctrl+S", action: qsTr("Put on the shelf") },
             { keys: "Ctrl+Shift+C", action: qsTr("Copy path") },
             { keys: "Alt+Enter", action: qsTr("Properties") } ] },
         { title: qsTr("View"), rows: [
-            { keys: "Ctrl+1 / 2", action: qsTr("List, icons") },
+            { keys: "Space", action: qsTr("Quick look") },
+            { keys: "Ctrl+1 / 2 / 3", action: qsTr("List, icons, space map") },
             { keys: "Ctrl++ / Ctrl+-", action: qsTr("Resize icons") },
             { keys: "Ctrl+B", action: qsTr("Sidebar") },
             { keys: "Ctrl+I", action: qsTr("Inspector") },

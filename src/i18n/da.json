@@ -1,6 +1,7 @@
 {
   "%1 Volume": "%1 drev",
   "%1 already exists in this folder.": "%1 findes allerede i denne mappe.",
+  "%1 can't be marked: its disk doesn't keep colors, or it isn't yours to change.": "%1 kan ikke markeres: disken gemmer ikke farver, eller filen er ikke din at ændre.",
   "%1 doesn't exist.": "%1 findes ikke.",
   "%1 free": "%1 ledig",
   "%1 free of %2": "%1 ledig af %2",
@@ -14,6 +15,10 @@
   "%Ln active": {
     "one": "%Ln aktiv",
     "other": "%Ln aktive"
+  },
+  "%Ln files": {
+    "one": "%Ln fil",
+    "other": "%Ln filer"
   },
   "%Ln items": {
     "one": "%Ln element",
@@ -55,6 +60,10 @@
     "one": "%Ln element gendannet",
     "other": "%Ln elementer gendannet"
   },
+  "%Ln pages": {
+    "one": "%Ln side",
+    "other": "%Ln sider"
+  },
   "%Ln results": {
     "one": "%Ln resultat",
     "other": "%Ln resultater"
@@ -62,6 +71,10 @@
   "%Ln selected": {
     "one": "%Ln valgt",
     "other": "%Ln valgt"
+  },
+  "%Ln smaller": {
+    "one": "%Ln mindre",
+    "other": "%Ln mindre"
   },
   "A folder can't be copied into itself.": "En mappe kan ikke kopieres ind i sig selv.",
   "A folder can't be put inside itself.": "En mappe kan ikke flyttes ind i sig selv.",
@@ -75,11 +88,13 @@
   "Back and forward": "Tilbage og frem",
   "Batch rename": "Massenavngivning",
   "Before the name": "Før navnet",
+  "Blue": "Blå",
   "Calculating…": "Beregner…",
   "Cancel": "Annuller",
   "Cancelled.": "Annulleret.",
   "Clear": "Ryd",
   "Clear filter": "Ryd filter",
+  "Clear the shelf": "Ryd hylden",
   "Close": "Luk",
   "Close split pane": "Luk delt rude",
   "Close tab": "Luk fane",
@@ -90,6 +105,7 @@
   "Contains": "Indeholder",
   "Copied %1, but couldn't remove the original.": "Kopierede %1, men kunne ikke fjerne originalen.",
   "Copy": "Kopiér",
+  "Copy here": "Kopiér hertil",
   "Copy path": "Kopiér sti",
   "Copy to other pane": "Kopiér til anden rude",
   "Copy, cut and paste": "Kopiér, klip og sæt ind",
@@ -151,6 +167,7 @@
   "Getting around": "Find rundt",
   "Go to a folder or run a command": "Gå til en mappe eller kør en kommando",
   "Go to this path": "Gå til denne sti",
+  "Green": "Grøn",
   "Hide the sidebar": "Skjul sidepanelet",
   "Home": "Hjem",
   "Icon size": "Ikonstørrelse",
@@ -163,12 +180,13 @@
   "Less": "Mindre",
   "Links to": "Peger på",
   "List": "Liste",
-  "List, icons": "Liste, ikoner",
+  "List, icons, space map": "Liste, ikoner, pladskort",
   "Location": "Placering",
   "Modified": "Ændret",
   "More": "Mere",
   "Mount": "Montér",
   "Move": "Flyt",
+  "Move here": "Flyt hertil",
   "Move to other pane": "Flyt til anden rude",
   "Move to the trash": "Flyt til papirkurven",
   "Move to trash": "Flyt til papirkurven",
@@ -183,11 +201,13 @@
   "New folder…": "Ny mappe…",
   "New tab": "Ny fane",
   "New tab, close tab": "Ny fane, luk fane",
+  "Next": "Næste",
   "Nothing by that name": "Intet med det navn",
   "Nothing here can open %1.": "Intet her kan åbne %1.",
   "Nothing here matches “%1”": "Intet her passer til “%1”",
   "Nothing in %1 matches “%2”": "Intet i %1 passer til “%2”",
   "Nothing in here yet": "Der er ikke noget her endnu",
+  "Nothing in it": "Der er intet i den",
   "Number them": "Nummerér dem",
   "Open": "Åbn",
   "Open a terminal here": "Åbn en terminal her",
@@ -197,8 +217,13 @@
   "Open terminal here": "Åbn terminal her",
   "Open with": "Åbn med",
   "Open with…": "Åbn med…",
+  "Orange": "Orange",
   "Original location": "Oprindelig placering",
   "Other": "Andet",
+  "Over %Ln files": {
+    "one": "Over %Ln fil",
+    "other": "Over %Ln filer"
+  },
   "Owner": "Ejer",
   "Paste": "Sæt ind",
   "Paste into folder": "Sæt ind i mappen",
@@ -214,11 +239,17 @@
     "other": "Fastgjorde %Ln mapper til Steder"
   },
   "Places": "Steder",
+  "Play": "Afspil",
+  "Previous": "Forrige",
   "Programs": "Programmer",
   "Properties": "Egenskaber",
+  "Purple": "Lilla",
+  "Put on the shelf": "Læg på hylden",
+  "Quick look": "Hurtigt kig",
   "Quit": "Afslut",
   "Recent": "Seneste",
   "Recommended": "Anbefalet",
+  "Red": "Rød",
   "Redid %1": "Gentog %1",
   "Redo": "Gentag",
   "Refresh": "Opdatér",
@@ -244,6 +275,7 @@
   "Select everything": "Markér alt",
   "Select folder": "Vælg mappe",
   "Set as default for this file type": "Brug som standard til denne filtype",
+  "Shelf": "Hylde",
   "Show hidden files": "Vis skjulte filer",
   "Show inspector": "Vis inspektør",
   "Show the sidebar": "Vis sidepanelet",
@@ -252,10 +284,13 @@
   "Skip": "Spring over",
   "Something with that name is already here.": "Der findes allerede noget med det navn.",
   "Sound": "Lyd",
+  "Space": "Mellemrum",
+  "Space map": "Pladskort",
   "Split view": "Delt visning",
   "Start at": "Start ved",
   "Switch tabs": "Skift faner",
   "Tabs and panes": "Faner og ruder",
+  "Take off the shelf": "Tag ned fra hylden",
   "Text": "Tekst",
   "That name can't be used.": "Det navn kan ikke bruges.",
   "That name is too long.": "Navnet er for langt.",
@@ -264,6 +299,7 @@
     "other": "De første %Ln resultater"
   },
   "The trash is empty": "Papirkurven er tom",
+  "There is more of it; open it to see the rest": "Der er mere; åbn den for at se resten",
   "There isn't enough space for %1.": "Der er ikke plads nok til %1.",
   "They won't go to the trash, and this can't be undone.": "De ryger ikke i papirkurven, og det kan ikke fortrydes.",
   "This folder doesn't exist.": "Denne mappe findes ikke.",
@@ -286,7 +322,18 @@
   "View": "Visning",
   "View as icons": "Vis som ikoner",
   "View as list": "Vis som liste",
+  "View as space map": "Vis som pladskort",
+  "Weighing %Ln files": {
+    "one": "Vejer %Ln fil",
+    "other": "Vejer %Ln filer"
+  },
+  "Yellow": "Gul",
   "Yesterday, %1": "I går %1",
   "You don't have permission to open this folder.": "Du har ikke tilladelse til at åbne denne mappe.",
+  "and %Ln more": {
+    "one": "og %Ln mere",
+    "other": "og %Ln mere"
+  },
+  "under 1%": "under 1 %",
   "untitled.txt": "unavngivet.txt"
 }

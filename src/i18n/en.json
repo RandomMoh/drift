@@ -1,6 +1,7 @@
 {
   "%1 Volume": "%1 Volume",
   "%1 already exists in this folder.": "%1 already exists in this folder.",
+  "%1 can't be marked: its disk doesn't keep colors, or it isn't yours to change.": "%1 can't be marked: its disk doesn't keep colors, or it isn't yours to change.",
   "%1 doesn't exist.": "%1 doesn't exist.",
   "%1 free": "%1 free",
   "%1 free of %2": "%1 free of %2",
@@ -14,6 +15,10 @@
   "%Ln active": {
     "one": "%Ln active",
     "other": "%Ln active"
+  },
+  "%Ln files": {
+    "one": "%Ln file",
+    "other": "%Ln files"
   },
   "%Ln items": {
     "one": "%Ln item",
@@ -55,6 +60,10 @@
     "one": "%Ln item restored",
     "other": "%Ln items restored"
   },
+  "%Ln pages": {
+    "one": "%Ln page",
+    "other": "%Ln pages"
+  },
   "%Ln results": {
     "one": "%Ln result",
     "other": "%Ln results"
@@ -62,6 +71,10 @@
   "%Ln selected": {
     "one": "%Ln selected",
     "other": "%Ln selected"
+  },
+  "%Ln smaller": {
+    "one": "%Ln smaller",
+    "other": "%Ln smaller"
   },
   "A folder can't be copied into itself.": "A folder can't be copied into itself.",
   "A folder can't be put inside itself.": "A folder can't be put inside itself.",
@@ -75,11 +88,13 @@
   "Back and forward": "Back and forward",
   "Batch rename": "Batch rename",
   "Before the name": "Before the name",
+  "Blue": "Blue",
   "Calculating…": "Calculating…",
   "Cancel": "Cancel",
   "Cancelled.": "Cancelled.",
   "Clear": "Clear",
   "Clear filter": "Clear filter",
+  "Clear the shelf": "Clear the shelf",
   "Close": "Close",
   "Close split pane": "Close split pane",
   "Close tab": "Close tab",
@@ -90,6 +105,7 @@
   "Contains": "Contains",
   "Copied %1, but couldn't remove the original.": "Copied %1, but couldn't remove the original.",
   "Copy": "Copy",
+  "Copy here": "Copy here",
   "Copy path": "Copy path",
   "Copy to other pane": "Copy to other pane",
   "Copy, cut and paste": "Copy, cut and paste",
@@ -151,6 +167,7 @@
   "Getting around": "Getting around",
   "Go to a folder or run a command": "Go to a folder or run a command",
   "Go to this path": "Go to this path",
+  "Green": "Green",
   "Hide the sidebar": "Hide the sidebar",
   "Home": "Home",
   "Icon size": "Icon size",
@@ -163,12 +180,13 @@
   "Less": "Less",
   "Links to": "Links to",
   "List": "List",
-  "List, icons": "List, icons",
+  "List, icons, space map": "List, icons, space map",
   "Location": "Location",
   "Modified": "Modified",
   "More": "More",
   "Mount": "Mount",
   "Move": "Move",
+  "Move here": "Move here",
   "Move to other pane": "Move to other pane",
   "Move to the trash": "Move to the trash",
   "Move to trash": "Move to trash",
@@ -183,11 +201,13 @@
   "New folder…": "New folder…",
   "New tab": "New tab",
   "New tab, close tab": "New tab, close tab",
+  "Next": "Next",
   "Nothing by that name": "Nothing by that name",
   "Nothing here can open %1.": "Nothing here can open %1.",
   "Nothing here matches “%1”": "Nothing here matches “%1”",
   "Nothing in %1 matches “%2”": "Nothing in %1 matches “%2”",
   "Nothing in here yet": "Nothing in here yet",
+  "Nothing in it": "Nothing in it",
   "Number them": "Number them",
   "Open": "Open",
   "Open a terminal here": "Open a terminal here",
@@ -197,8 +217,13 @@
   "Open terminal here": "Open terminal here",
   "Open with": "Open with",
   "Open with…": "Open with…",
+  "Orange": "Orange",
   "Original location": "Original location",
   "Other": "Other",
+  "Over %Ln files": {
+    "one": "Over %Ln file",
+    "other": "Over %Ln files"
+  },
   "Owner": "Owner",
   "Paste": "Paste",
   "Paste into folder": "Paste into folder",
@@ -214,11 +239,17 @@
     "other": "Pinned %Ln folders to Places"
   },
   "Places": "Places",
+  "Play": "Play",
+  "Previous": "Previous",
   "Programs": "Programs",
   "Properties": "Properties",
+  "Purple": "Purple",
+  "Put on the shelf": "Put on the shelf",
+  "Quick look": "Quick look",
   "Quit": "Quit",
   "Recent": "Recent",
   "Recommended": "Recommended",
+  "Red": "Red",
   "Redid %1": "Redid %1",
   "Redo": "Redo",
   "Refresh": "Refresh",
@@ -244,6 +275,7 @@
   "Select everything": "Select everything",
   "Select folder": "Select folder",
   "Set as default for this file type": "Set as default for this file type",
+  "Shelf": "Shelf",
   "Show hidden files": "Show hidden files",
   "Show inspector": "Show inspector",
   "Show the sidebar": "Show the sidebar",
@@ -252,10 +284,13 @@
   "Skip": "Skip",
   "Something with that name is already here.": "Something with that name is already here.",
   "Sound": "Sound",
+  "Space": "Space",
+  "Space map": "Space map",
   "Split view": "Split view",
   "Start at": "Start at",
   "Switch tabs": "Switch tabs",
   "Tabs and panes": "Tabs and panes",
+  "Take off the shelf": "Take off the shelf",
   "Text": "Text",
   "That name can't be used.": "That name can't be used.",
   "That name is too long.": "That name is too long.",
@@ -264,6 +299,7 @@
     "other": "The first %Ln results"
   },
   "The trash is empty": "The trash is empty",
+  "There is more of it; open it to see the rest": "There is more of it; open it to see the rest",
   "There isn't enough space for %1.": "There isn't enough space for %1.",
   "They won't go to the trash, and this can't be undone.": "They won't go to the trash, and this can't be undone.",
   "This folder doesn't exist.": "This folder doesn't exist.",
@@ -286,7 +322,18 @@
   "View": "View",
   "View as icons": "View as icons",
   "View as list": "View as list",
+  "View as space map": "View as space map",
+  "Weighing %Ln files": {
+    "one": "Weighing %Ln file",
+    "other": "Weighing %Ln files"
+  },
+  "Yellow": "Yellow",
   "Yesterday, %1": "Yesterday, %1",
   "You don't have permission to open this folder.": "You don't have permission to open this folder.",
+  "and %Ln more": {
+    "one": "and %Ln more",
+    "other": "and %Ln more"
+  },
+  "under 1%": "under 1%",
   "untitled.txt": "untitled.txt"
 }
