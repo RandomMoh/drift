@@ -23,7 +23,10 @@
 #include "drives.h"
 #include "fileops.h"
 #include "foldermodel.h"
+#include "fuzzy.h"
+#include "kinds.h"
 #include "peek.h"
+#include "portal.h"
 #include "searcher.h"
 #include "theme.h"
 #include "thumbnails.h"
@@ -614,6 +617,143 @@ private slots:
         QCOMPARE(PeekProvider::firstLines(dir.path() + "/note.md", 9), QStringList({"# Title", "", "first  line"}));
         QCOMPARE(PeekProvider::firstLines(dir.path() + "/note.md", 1), QStringList({"# Title"}));
         QCOMPARE(PeekProvider::firstLines(dir.path() + "/docs/z.png", 3), QStringList());
+    }
+
+    void paletteFindsByAFewLetters() {
+        QCOMPARE(Fuzzy::match("fold", "New folder").letters, QList<int>({4, 5, 6, 7}));
+        QCOMPARE(Fuzzy::match("nf", "New folder").letters, QList<int>({0, 4}));
+        QCOMPARE(Fuzzy::match("folder new", "New folder").letters.size(), 9);
+        QCOMPARE(Fuzzy::match("zz", "New folder").score, 0);
+        // A lone run of letters in the middle of words is no match.
+        QCOMPARE(Fuzzy::match("ewl", "New folder").score, 0);
+        QCOMPARE(Fuzzy::marked("a<b>", {0, 1}, "red"), QString("<font color=\"red\">a&lt;</font>b&gt;"));
+
+        const auto entry = [](const char *title, const char *subtitle = "") {
+            return QVariant(QVariantMap{{"title", title}, {"subtitle", subtitle}});
+        };
+        const QVariantList all{entry("Undo"), entry("Downloads", "/home/ada/Downloads"), entry("old", "/srv/downloads/old"),
+                               entry("Show hidden files")};
+        const auto titles = [&](const QString &typed) {
+            QStringList out;
+            for (const QVariant &v : Fuzzy::rank(typed, all, "red"))
+                out << v.toMap().value("title").toString();
+            return out;
+        };
+        QCOMPARE(titles(""), QStringList({"Undo", "Downloads", "old", "Show hidden files"}));
+        // A name that starts with it beats a path that only holds it.
+        QCOMPARE(titles("down"), QStringList({"Downloads", "old"}));
+        QCOMPARE(titles("shf"), QStringList({"Show hidden files"}));
+        QCOMPARE(titles("nowhere"), QStringList());
+    }
+
+    void foldersKnowWhatTheyAreMadeOf() {
+        QTemporaryDir dir;
+        populate(dir.path(), {"in/"});
+        write(dir.path() + "/a.png", QByteArray(6000, 'x'));
+        write(dir.path() + "/in/b.PNG", QByteArray(1000, 'x'));
+        write(dir.path() + "/in/c.py", QByteArray(2900, 'x'));
+        write(dir.path() + "/d.zip", QByteArray(20, 'x'));
+        write(dir.path() + "/noname", QByteArray(80, 'x'));
+        const FileOps::MeasureResult measured = FileOps::measurePath(dir.path());
+        QCOMPARE(measured.kinds.value("image"), qint64(7000));
+        QCOMPARE(measured.kinds.value("code"), qint64(2900));
+        const QVariantList makeup = Kinds::makeup(measured.kinds);
+        QCOMPARE(makeup.size(), 3);
+        QCOMPARE(makeup.at(0).toMap().value("kind").toString(), QString("image"));
+        // Too little to see in the bar, so it goes with the rest.
+        QCOMPARE(makeup.at(2).toMap().value("bytes").toLongLong(), qint64(100));
+        double shares = 0;
+        for (const QVariant &part : makeup)
+            shares += part.toMap().value("share").toDouble();
+        QVERIFY(qAbs(shares - 1) < 1e-9);
+        QCOMPARE(Kinds::makeup({}), QVariantList());
+    }
+
+    void kindsAreToldApartOnEveryTheme() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        // A theme that names nearly everything with one color.
+        write(dir.path() + "/theme/colors.toml",
+              "background = \"#0c0b0c\"\nforeground = \"#fafcfb\"\naccent = \"#b59790\"\nblue = \"#b59790\"\n"
+              "magenta = \"#b59791\"\ngreen = \"#87a9b0\"\nyellow = \"#6b5e73\"\ncyan = \"#6b5e74\"\nred = \"#c38b7b\"\n");
+        const QVariantMap kinds = Theme(dir.path()).kinds();
+        QCOMPARE(kinds.value("code").value<QColor>(), QColor("#b59790"));
+        const QStringList names{"code", "text", "image", "audio", "video", "archive", "exec", "file"};
+        for (int i = 0; i < names.size(); ++i)
+            for (int j = 0; j < i; ++j) {
+                const QColor a = kinds.value(names.at(i)).value<QColor>(), b = kinds.value(names.at(j)).value<QColor>();
+                const int apart = std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue());
+                QVERIFY2(apart >= 30, qPrintable(names.at(i) + " and " + names.at(j) + ": " + QString::number(apart)));
+            }
+    }
+
+    void fileDialogsAnswerWithWhatWasPicked() {
+        QTemporaryDir dir, state;
+        populate(dir.path(), {"docs/", "old.txt", "song.mp3"});
+        Translator translator(state.path() + "/language");
+        Theme theme(state.path());
+        struct Answer { uint response = 99; QVariantMap results; };
+        const auto ask = [&](const QString &mode, const QString &name, const std::function<void(QQuickWindow *, Backend &)> &act) {
+            Answer answer;
+            Backend backend(state.filePath("settings.ini"), dir.path(), false);
+            ChooserSession session(mode, "Pick", "Open", false, false, name, {}, {}, 0);
+            connect(&session, &ChooserSession::completed, &session, [&](uint response, const QVariantMap &results) {
+                answer = {response, results};
+            });
+            QStringList warnings;
+            QQmlApplicationEngine engine;
+            engine.addImageProvider("thumb", new ThumbnailProvider(state.filePath("thumbs")));
+            engine.addImageProvider("peek", new PeekProvider(state.filePath("thumbs")));
+            connect(&engine, &QQmlEngine::warnings, &engine, [&](const QList<QQmlError> &errors) {
+                for (const auto &error : errors)
+                    warnings << error.toString();
+            });
+            engine.rootContext()->setContextProperty("translator", &translator);
+            engine.rootContext()->setContextProperty("theme", &theme);
+            engine.rootContext()->setContextProperty("backend", &backend);
+            engine.rootContext()->setContextProperty("chooser", &session);
+            engine.load(QUrl("qrc:/ChooserWindow.qml"));
+            auto *window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+            if (window && QTest::qWaitForWindowExposed(window)) {
+                window->requestActivate();
+                if (QTest::qWaitForWindowActive(window) && QTest::qWaitFor([&] { return backend.model()->count() == 3; })) {
+                    act(window, backend);
+                    if (qEnvironmentVariableIsSet("DRIFT_CHOOSER_SHOT")) {
+                        QTest::qWait(500);
+                        window->grabWindow().save(qEnvironmentVariable("DRIFT_CHOOSER_SHOT") + mode + ".png");
+                    }
+                }
+            }
+            if (!warnings.isEmpty())
+                answer.response = 98;
+            for (const QString &warning : std::as_const(warnings))
+                qWarning("%s", qPrintable(warning));
+            return answer;
+        };
+
+        const Answer opened = ask("open", {}, [&](QQuickWindow *window, Backend &backend) {
+            backend.model()->select(backend.model()->indexOfPath(dir.path() + "/old.txt"), 0);
+            QTest::keyClick(window, Qt::Key_Return);
+        });
+        QCOMPARE(opened.response, 0u);
+        QCOMPARE(opened.results.value("uris").toStringList(), QStringList{QUrl::fromLocalFile(dir.path() + "/old.txt").toString()});
+
+        const Answer saved = ask("save", "new.txt", [](QQuickWindow *window, Backend &) {
+            QTest::qWait(50);
+            QTest::keyClick(window, Qt::Key_Return);
+        });
+        QCOMPARE(saved.response, 0u);
+        QCOMPARE(saved.results.value("uris").toStringList(), QStringList{QUrl::fromLocalFile(dir.path() + "/new.txt").toString()});
+
+        // A name that is taken asks first, and Escape there answers nothing.
+        const Answer taken = ask("save", "old.txt", [](QQuickWindow *window, Backend &) {
+            QTest::qWait(50);
+            QTest::keyClick(window, Qt::Key_Return);
+        });
+        QCOMPARE(taken.response, 99u);
+
+        const Answer cancelled = ask("open", {}, [](QQuickWindow *window, Backend &) { QTest::keyClick(window, Qt::Key_Escape); });
+        QCOMPARE(cancelled.response, 1u);
     }
 
     void folderModelKnowsTheBranch() {
