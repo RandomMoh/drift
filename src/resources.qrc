@@ -23,6 +23,7 @@
         <file alias="Toast.qml">Toast.qml</file>
         <file alias="JobsPopup.qml">JobsPopup.qml</file>
         <file alias="HelpSheet.qml">HelpSheet.qml</file>
+        <file alias="RenameField.qml">RenameField.qml</file>
         <file alias="Glyph.qml">Glyph.qml</file>
         <file alias="IconButton.qml">IconButton.qml</file>
         <file alias="FileIcon.qml">FileIcon.qml</file>

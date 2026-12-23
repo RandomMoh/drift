@@ -21,7 +21,12 @@ FocusScope {
     readonly property bool showType: width > 760
     readonly property bool showModified: width > 520
     readonly property bool showSize: width > 340
+    // The bar that shows a file's share needs room beside the number.
+    readonly property bool showShare: width > 620
     readonly property int rowHeight: 36
+    readonly property int modifiedWidth: 136
+    readonly property int sizeWidth: showShare ? 152 : 80
+    readonly property int typeWidth: 160
     readonly property bool isActivePane: !backend.splitView || backend.activePane === paneIndex
 
     function modifiersOf(mouse) {
@@ -41,63 +46,67 @@ FocusScope {
         property string text
         property int column
         property bool alignRight: false
-        implicitHeight: 30
+        readonly property bool on: root.folder.sortColumn === column
+        implicitHeight: 32
         Row {
             anchors.verticalCenter: parent.verticalCenter
             anchors.left: cell.alignRight ? undefined : parent.left
             anchors.right: cell.alignRight ? parent.right : undefined
+            // The arrow stands on the inner side, so the words line up with the column.
+            layoutDirection: cell.alignRight ? Qt.RightToLeft : Qt.LeftToRight
             spacing: 4
             Label {
-                text: cell.text
-                font.pixelSize: 11
-                font.weight: Font.DemiBold
-                color: root.folder.sortColumn === cell.column ? theme.foreground : theme.dim
-                Behavior on color { ColorAnimation { duration: 100 } }
                 anchors.verticalCenter: parent.verticalCenter
+                text: cell.text
+                font.pixelSize: 12
+                color: cell.on || cellArea.containsMouse ? theme.foreground : theme.dim
+                Behavior on color { ColorAnimation { duration: 120 } }
             }
             Glyph {
-                width: 11
-                height: 11
+                width: 12
+                height: 12
                 anchors.verticalCenter: parent.verticalCenter
-                opacity: root.folder.sortColumn === cell.column ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 110 } }
+                visible: cell.on
                 name: "sortUp"
                 rotation: root.folder.sortDescending ? 180 : 0
-                Behavior on rotation { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                color: theme.foreground
-                strokeWidth: 2.2
+                Behavior on rotation { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                color: theme.dim
+                strokeWidth: 2
             }
         }
         MouseArea {
+            id: cellArea
             anchors.fill: parent
+            hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.folder.sortBy(cell.column)
         }
     }
 
-    Rectangle {
+    Item {
         id: headings
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 30
-        color: theme.subtle
+        height: 32
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 18
-            anchors.rightMargin: list.ScrollBar.vertical.visible ? 22 : 18
-            spacing: 12
-            Item { Layout.preferredWidth: 20 }
-            HeadingCell { Layout.fillWidth: true; Layout.minimumWidth: 120; text: qsTr("Name"); column: 0 }
-            HeadingCell { Layout.preferredWidth: 152; text: qsTr("Modified"); column: 1; visible: root.showModified }
-            HeadingCell { Layout.preferredWidth: 78; text: qsTr("Size"); column: 2; alignRight: true; visible: root.showSize }
-            HeadingCell { Layout.preferredWidth: 150; text: qsTr("Type"); column: 3; visible: root.showType }
+            anchors.leftMargin: 16
+            anchors.rightMargin: 20
+            spacing: 16
+            HeadingCell { Layout.fillWidth: true; Layout.minimumWidth: 120; Layout.leftMargin: 34; text: qsTr("Name"); column: 0 }
+            HeadingCell { Layout.preferredWidth: root.modifiedWidth; text: qsTr("Modified"); column: 1; visible: root.showModified }
+            HeadingCell { Layout.preferredWidth: root.sizeWidth; text: qsTr("Size"); column: 2; alignRight: true; visible: root.showSize }
+            HeadingCell { Layout.preferredWidth: root.typeWidth; Layout.leftMargin: 8; text: qsTr("Type"); column: 3; visible: root.showType }
         }
         Rectangle {
             anchors.bottom: parent.bottom
-            width: parent.width
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
             height: 1
-            color: theme.line
+            color: theme.borderSubtle
         }
     }
 
@@ -110,13 +119,13 @@ FocusScope {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        topMargin: 3
+        topMargin: 4
         clip: true
         model: root.folder
         boundsBehavior: Flickable.StopAtBounds
         interactive: false
         // Bottom breathing room so even full folders always have empty clickable space.
-        footer: Item { width: list.width; height: 72 }
+        footer: Item { width: list.width; height: 64 }
         ScrollBar.vertical: DriftScrollBar {}
 
         WheelHandler {
@@ -185,7 +194,7 @@ FocusScope {
             color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.12)
             border.color: theme.accent
             border.width: 1
-            radius: Math.min(4, theme.radius > 0 ? theme.radius : 3)
+            radius: theme.smallRadius
         }
 
         delegate: Item {
@@ -202,6 +211,10 @@ FocusScope {
             required property bool selected
             required property bool hidden
             required property bool cut
+            required property double size
+            required property int items
+            required property string emblem
+            required property string stamp
             readonly property bool isRenaming: root.renamingPath !== "" && root.renamingPath === row.path
             width: ListView.view.width
             height: root.rowHeight
@@ -240,38 +253,35 @@ FocusScope {
                 anchors.rightMargin: 6
                 anchors.topMargin: 1
                 anchors.bottomMargin: 1
-                radius: Math.min(5, theme.radius > 0 ? theme.radius : 4)
+                radius: theme.controlRadius
                 color: rowDrop.containsDrag ? theme.selected
-                     : (row.selected ? theme.selected : (hover.hovered ? theme.hover : "transparent"))
-                border.color: rowDrop.containsDrag ? theme.accent : "transparent"
+                     : (row.selected ? (root.isActivePane ? theme.selected : theme.line)
+                                     : (hover.hovered ? theme.hover : "transparent"))
                 border.width: 1
+                // The row the keys act from, when that isn't plain from the selection.
+                border.color: rowDrop.containsDrag ? theme.accent
+                            : (root.activeFocus && root.folder.currentRow === row.index
+                               && !(row.selected && root.folder.selectedCount === 1) ? theme.faint : "transparent")
                 Behavior on color { ColorAnimation { duration: 90 } }
-
-                Rectangle {
-                    width: 2
-                    height: row.selected ? Math.max(0, parent.height - 12) : 0
-                    anchors.verticalCenter: parent.verticalCenter
-                    radius: 1
-                    color: root.isActivePane ? theme.accent : theme.dim
-                    opacity: root.isActivePane ? 1 : 0.6
-                    Behavior on height { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                }
             }
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 18
-                anchors.rightMargin: list.ScrollBar.vertical.visible ? 22 : 18
-                spacing: 12
+                anchors.leftMargin: 16
+                anchors.rightMargin: 20
+                spacing: 16
                 readonly property bool isDragged: dragProxy.Drag.active || (root.draggingSelected && row.selected)
                 opacity: isDragged ? 0.30 : (row.cut ? 0.42 : (row.hidden ? 0.58 : 1))
                 Behavior on opacity { NumberAnimation { duration: 90 } }
 
                 FileIcon {
-                    Layout.preferredWidth: 20
-                    Layout.preferredHeight: 20
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
+                    Layout.rightMargin: -4
                     kind: row.kind
                     path: row.path
+                    stamp: row.stamp
+                    preview: true
                     isLink: row.isLink
                 }
 
@@ -288,8 +298,7 @@ FocusScope {
                         text: row.name
                         elide: Text.ElideMiddle
                         font.pixelSize: 13
-                        font.weight: row.selected ? Font.Medium : Font.Normal
-                    }
+                                            }
 
                     Loader {
                         active: row.isRenaming
@@ -297,79 +306,52 @@ FocusScope {
                         anchors.topMargin: 4
                         anchors.bottomMargin: 4
                         z: 5
-                        sourceComponent: Rectangle {
-                            id: editBox
-                            readonly property string err: backend.nameError(inlineInput.text, row.name)
-                            radius: Math.min(4, theme.radius > 0 ? theme.radius : 3)
-                            color: theme.background
-                            border.color: err !== "" ? theme.colors.red : theme.accent
-                            border.width: 1
-
-                            TextInput {
-                                id: inlineInput
-                                objectName: "inlineRenameField"
-                                anchors.fill: parent
-                                anchors.leftMargin: 6
-                                anchors.rightMargin: 6
-                                verticalAlignment: TextInput.AlignVCenter
-                                color: theme.foreground
-                                selectionColor: theme.accent
-                                selectedTextColor: theme.accentForeground
-                                font.pixelSize: 13
-                                clip: true
-                                selectByMouse: true
-                                text: row.name
-                                property bool committed: false
-                                property bool hadFocus: false
-                                Component.onCompleted: Qt.callLater(function() {
-                                    if (!inlineInput)
-                                        return
-                                    inlineInput.forceActiveFocus()
-                                    const dot = row.name.lastIndexOf(".")
-                                    inlineInput.select(0, (!row.isDir && dot > 0) ? dot : row.name.length)
-                                })
-                                function finish(commit) {
-                                    if (committed)
-                                        return
-                                    committed = true
-                                    if (commit && editBox.err === "" && text.trim() !== row.name)
-                                        backend.rename(row.path, text.trim())
-                                    root.renameFinished()
-                                }
-                                onAccepted: finish(true)
-                                Keys.onEscapePressed: finish(false)
-                                onActiveFocusChanged: {
-                                    if (activeFocus)
-                                        hadFocus = true
-                                    else if (hadFocus)
-                                        finish(true)
-                                }
-                            }
+                        sourceComponent: RenameField {
+                            name: row.name
+                            path: row.path
+                            isDir: row.isDir
+                            onFinished: root.renameFinished()
                         }
                     }
                 }
 
                 Label {
                     visible: root.showModified
-                    Layout.preferredWidth: 152
+                    Layout.preferredWidth: root.modifiedWidth
                     text: row.modifiedText
                     elide: Text.ElideRight
-                    font.family: theme.monoFont
                     font.pixelSize: 12
+                    font.features: ({ "tnum": 1 })
                     color: theme.dim
                 }
-                Label {
+                RowLayout {
                     visible: root.showSize
-                    Layout.preferredWidth: 78
-                    text: row.sizeText
-                    horizontalAlignment: Text.AlignRight
-                    font.family: theme.monoFont
-                    font.pixelSize: 12
-                    color: theme.dim
+                    Layout.preferredWidth: root.sizeWidth
+                    Layout.maximumWidth: root.sizeWidth
+                    spacing: 12
+                    // How this file compares with the biggest one here.
+                    LevelBar {
+                        visible: root.showShare
+                        opacity: row.isDir || row.size <= 0 ? 0 : 1
+                        Layout.preferredWidth: 56
+                        value: root.folder.largestFile > 0 ? row.size / root.folder.largestFile : 0
+                        color: row.selected ? theme.soft : theme.dim
+                        track: row.selected || hover.hovered ? theme.faint : theme.line
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: row.isDir ? (row.items >= 0 ? qsTr("%Ln items", "", row.items) : "") : row.sizeText
+                        horizontalAlignment: Text.AlignRight
+                        elide: Text.ElideRight
+                        font.pixelSize: 12
+                        font.features: ({ "tnum": 1 })
+                        color: theme.dim
+                    }
                 }
                 Label {
                     visible: root.showType
-                    Layout.preferredWidth: 150
+                    Layout.preferredWidth: root.typeWidth
+                    Layout.leftMargin: 8
                     text: row.typeText
                     elide: Text.ElideRight
                     font.pixelSize: 12
