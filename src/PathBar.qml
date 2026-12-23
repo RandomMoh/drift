@@ -1,280 +1,276 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
+import QtQuick.Controls.Material
 
-// Clickable breadcrumb bar that drops leading segments cleanly into an
-// overflow button instead of slicing mid-word, supports middle-click new tab,
-// drag-and-drop onto parent segments, and click/Ctrl+L path entry.
+// Where you are, as words you can press. Each arrow opens the folders beside
+// the next step, a drop on a name moves files there, and pressing the empty
+// part (or Ctrl+L) lets you type a path, with Tab to complete it.
 Item {
     id: root
     property bool editing: false
     signal finished()
 
     readonly property var allParts: backend.pathParts
-    readonly property int maxVisibleCrumbs: {
-        // Estimate how many trailing segments fit cleanly inside the bar width.
-        const avail = Math.max(80, width - 38)
-        let used = 0
-        let keep = 0
+    readonly property int startIndex: {
+        // Drops the first steps until the rest fit, never cutting a word.
+        const room = Math.max(80, width - 48)
+        let used = 0, keep = 0
         for (let i = allParts.length - 1; i >= 0; --i) {
-            const nameLen = (allParts[i].name || "").length
-            const est = Math.min(180, nameLen * 8 + (allParts[i].isHome ? 34 : 20)) + (keep > 0 ? 14 : 0)
-            if (keep > 0 && used + est > avail)
+            const need = Math.min(180, measure.advanceWidth(allParts[i].name || "") + 16) + 16
+            if (keep > 0 && used + need > room)
                 break
-            used += est
-            keep++
+            used += need
+            ++keep
         }
-        return Math.max(1, keep)
+        return Math.max(0, allParts.length - Math.max(1, keep))
     }
-    readonly property int startIndex: Math.max(0, allParts.length - maxVisibleCrumbs)
-    readonly property bool hasOverflow: startIndex > 0
-    readonly property var shownParts: allParts.slice(startIndex)
+    FontMetrics { id: measure; font.pixelSize: 14 }
 
     function startEditing() {
         editing = true
-        field.text = backend.activePath
-        field.forceActiveFocus()
-        field.selectAll()
+        field.text = backend.activePath + (backend.activePath === "/" ? "" : "/")
+        field.input.forceActiveFocus()
+        field.input.selectAll()
+    }
+    function openBranch(path, current, at) {
+        branches.current = current
+        branches.names = []
+        branches.path = path
+        branches.x = Math.max(0, Math.min(at, root.width - branches.width))
+        backend.listFolders(path)
     }
 
+    // The empty part turns into a field when it is pressed.
     Rectangle {
         anchors.fill: parent
-        color: root.editing ? theme.elevated : theme.surface
-        radius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
-        border.color: root.editing ? theme.accent : theme.borderSubtle
-        border.width: 1
+        visible: !root.editing
+        radius: theme.controlRadius
+        color: blank.containsMouse ? theme.hover : "transparent"
+        Behavior on color { ColorAnimation { duration: 120 } }
+        MouseArea {
+            id: blank
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.IBeamCursor
+            onClicked: root.startEditing()
+        }
     }
 
-    // Clicking empty bar area switches to path entry.
-    MouseArea {
-        anchors.fill: parent
-        enabled: !root.editing
-        onClicked: root.startEditing()
-    }
-
-    RowLayout {
-        id: crumbsRow
+    Row {
+        id: crumbs
         objectName: "crumbs"
         visible: !root.editing
-        anchors.fill: parent
-        anchors.leftMargin: 4
-        anchors.rightMargin: 4
-        spacing: 0
-
-        // Overflow button for hidden parent segments (opens ancestor dropdown)
-        Rectangle {
-            id: ovBtn
-            visible: root.hasOverflow
-            Layout.preferredWidth: visible ? 26 : 0
-            Layout.preferredHeight: 24
-            Layout.alignment: Qt.AlignVCenter
-            radius: Math.min(4, theme.radius > 0 ? theme.radius : 3)
-            color: (ovHover.hovered || ovPopup.visible) ? theme.hover : "transparent"
-            Behavior on color { ColorAnimation { duration: 90 } }
-            Label {
-                anchors.centerIn: parent
-                text: "…"
-                font.pixelSize: 13
-                color: theme.dim
-            }
-            HoverHandler { id: ovHover }
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                onClicked: mouse => {
-                    if (mouse.button === Qt.MiddleButton) {
-                        const parentPart = root.allParts[Math.max(0, root.startIndex - 1)]
-                        if (parentPart)
-                            backend.newTab(parentPart.path)
-                    } else {
-                        ovPopup.visible ? ovPopup.close() : ovPopup.open()
-                    }
-                }
-            }
-
-            Popup {
-                id: ovPopup
-                y: ovBtn.height + 6
-                padding: 5
-                width: Math.min(240, Math.max(160, root.width * 0.7))
-                background: Rectangle {
-                    color: theme.elevated
-                    border.color: theme.line
-                    border.width: 1
-                    radius: Math.min(8, theme.radius > 0 ? theme.radius : 6)
-                }
-                enter: Transition {
-                    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 90; easing.type: Easing.OutCubic }
-                }
-                exit: Transition {
-                    NumberAnimation { property: "opacity"; to: 0; duration: 70; easing.type: Easing.InCubic }
-                }
-                ColumnLayout {
-                    width: parent.width
-                    spacing: 2
-                    Repeater {
-                        model: root.allParts.slice(0, root.startIndex)
-                        delegate: Rectangle {
-                            id: ancRow
-                            required property var modelData
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 28
-                            radius: Math.min(5, theme.radius > 0 ? theme.radius : 4)
-                            color: ancHov.hovered ? theme.hover : "transparent"
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
-                                spacing: 7
-                                Glyph {
-                                    Layout.preferredWidth: 13
-                                    Layout.preferredHeight: 13
-                                    name: ancRow.modelData.isHome ? "home" : "folder"
-                                    color: theme.dim
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: ancRow.modelData.name
-                                    font.pixelSize: 12
-                                    elide: Text.ElideMiddle
-                                }
-                            }
-                            HoverHandler { id: ancHov }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                                onClicked: mouse => {
-                                    ovPopup.close()
-                                    if (mouse.button === Qt.MiddleButton)
-                                        backend.newTab(ancRow.modelData.path)
-                                    else
-                                        backend.goTo(ancRow.modelData.path)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        anchors.left: parent.left
+        height: parent.height
 
         Repeater {
-            model: root.shownParts
-            delegate: RowLayout {
+            model: root.allParts.slice(root.startIndex)
+            delegate: Row {
                 id: crumb
                 required property int index
                 required property var modelData
-                readonly property bool last: index === root.shownParts.length - 1
-                spacing: 0
-                Layout.fillWidth: false
-                Layout.maximumWidth: last ? Math.max(72, root.width - (root.hasOverflow ? 46 : 16)) : 160
+                readonly property int place: root.startIndex + index
+                readonly property bool last: place === root.allParts.length - 1
+                height: root.height
 
-                Glyph {
-                    visible: crumb.index > 0 || root.hasOverflow
-                    Layout.preferredWidth: 12
-                    Layout.preferredHeight: 12
-                    Layout.alignment: Qt.AlignVCenter
-                    name: "chevron"
-                    color: theme.dim
-                    strokeWidth: 1.8
-                }
-
-                Rectangle {
-                    id: crumbPill
-                    Layout.fillWidth: false
-                    Layout.preferredWidth: Math.min(pillContent.implicitWidth + 12,
-                                                    crumb.last ? Math.max(64, root.width - (root.hasOverflow ? 58 : 20)) : 148)
-                    Layout.preferredHeight: 24
-                    Layout.alignment: Qt.AlignVCenter
-                    radius: Math.min(4, theme.radius > 0 ? theme.radius : 3)
-                    color: dropZone.containsDrag ? theme.selected
-                         : (crumbHover.hovered ? theme.hover : "transparent")
-                    border.color: dropZone.containsDrag ? theme.accent : "transparent"
-                    border.width: 1
-                    Behavior on color { ColorAnimation { duration: 90 } }
-
-                    RowLayout {
-                        id: pillContent
+                // Opens the folders this step was chosen from.
+                Item {
+                    visible: crumb.place > 0
+                    width: visible ? 20 : 0
+                    height: parent.height
+                    Rectangle {
                         anchors.centerIn: parent
-                        width: Math.min(implicitWidth, parent.width - 10)
-                        spacing: 5
-                        Glyph {
-                            visible: !!crumb.modelData.isHome
-                            Layout.preferredWidth: 13
-                            Layout.preferredHeight: 13
-                            name: "home"
-                            color: crumb.last ? theme.accent : theme.dim
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            text: crumb.modelData.name
-                            elide: Text.ElideMiddle
-                            font.pixelSize: 13
-                            font.weight: crumb.last ? Font.DemiBold : Font.Normal
-                            color: crumb.last ? theme.foreground : theme.dim
-                        }
+                        width: 20
+                        height: 24
+                        radius: theme.smallRadius
+                        color: twig.containsMouse ? theme.line : "transparent"
                     }
-                    HoverHandler { id: crumbHover }
+                    Glyph {
+                        anchors.centerIn: parent
+                        width: 12
+                        height: 12
+                        name: "chevron"
+                        color: twig.containsMouse ? theme.foreground : theme.dim
+                        strokeWidth: 2
+                    }
                     MouseArea {
+                        id: twig
                         anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.openBranch(root.allParts[crumb.place - 1].path, crumb.modelData.path,
+                                                   twig.mapToItem(root, 0, 0).x)
+                    }
+                }
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: name.width + 16
+                    height: 28
+                    radius: theme.controlRadius
+                    color: dropZone.containsDrag ? theme.selected : (press.containsMouse && !crumb.last ? theme.line : "transparent")
+                    border.width: dropZone.containsDrag ? 1 : 0
+                    border.color: theme.accent
+                    Label {
+                        id: name
+                        anchors.centerIn: parent
+                        width: Math.min(implicitWidth, crumb.last ? Math.max(64, root.width - crumb.x - 40) : 164)
+                        text: crumb.modelData.name
+                        elide: Text.ElideMiddle
+                        font.pixelSize: 14
+                        font.weight: crumb.last ? Font.Medium : Font.Normal
+                        color: crumb.last || press.containsMouse ? theme.foreground : theme.dim
+                    }
+                    MouseArea {
+                        id: press
+                        anchors.fill: parent
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                        onClicked: mouse => {
-                            if (mouse.button === Qt.MiddleButton)
-                                backend.newTab(crumb.modelData.path)
-                            else
-                                backend.goTo(crumb.modelData.path)
-                        }
+                        onClicked: mouse => mouse.button === Qt.MiddleButton ? backend.newTab(crumb.modelData.path)
+                                                                            : backend.goTo(crumb.modelData.path)
                     }
                     DropArea {
                         id: dropZone
                         anchors.fill: parent
                         onDropped: drop => {
-                            if (drop.hasUrls) {
-                                const urls = []
-                                for (let i = 0; i < drop.urls.length; ++i)
-                                    urls.push(drop.urls[i].toString())
-                                backend.dropPaths(urls, crumb.modelData.path, drop.proposedAction === Qt.CopyAction)
-                                drop.accept()
-                            }
+                            if (!drop.hasUrls)
+                                return
+                            backend.dropPaths(drop.urls.map(u => u.toString()), crumb.modelData.path, drop.proposedAction === Qt.CopyAction)
+                            drop.accept()
                         }
                     }
                 }
             }
         }
+    }
 
-        // Trailing flexible empty spacer: clicking it enters path-editing mode
-        Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            TapHandler { onTapped: root.startEditing() }
+    Connections {
+        target: backend
+        function onFoldersListed(path, names) {
+            if (path === branches.path && branches.path !== "") {
+                branches.names = names
+                branches.open()
+            } else if (path === field.folderWanted) {
+                field.complete(names)
+            }
         }
     }
 
-    TextInput {
+    Popup {
+        id: branches
+        objectName: "pathBranches"
+        property string path: ""
+        property string current: ""
+        property var names: []
+        y: root.height + 4
+        width: 240
+        height: Math.min(names.length * 32 + 8, 392, Overlay.overlay ? Overlay.overlay.height - 72 : 392)
+        padding: 4
+        focus: true
+        Material.roundedScale: theme.panelRadius
+        onOpened: list.currentIndex = Math.max(0, names.indexOf(current.split("/").pop()))
+        onClosed: path = ""
+        function go(name) {
+            const to = (path === "/" ? "" : path) + "/" + name
+            close()
+            backend.goTo(to)
+        }
+        enter: Transition {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "y"; from: root.height - 4; to: root.height + 4; duration: 180; easing.type: Easing.BezierSpline; easing.bezierCurve: theme.ease }
+        }
+        exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 80 } }
+        background: Rectangle {
+            color: theme.elevated
+            border.width: 1
+            border.color: theme.line
+            radius: theme.panelRadius
+        }
+        contentItem: ListView {
+            id: list
+            clip: true
+            focus: true
+            model: branches.names
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: DriftScrollBar {}
+            Keys.onReturnPressed: branches.go(branches.names[currentIndex])
+            delegate: Rectangle {
+                id: leaf
+                required property int index
+                required property string modelData
+                readonly property bool here: branches.current === (branches.path === "/" ? "" : branches.path) + "/" + modelData
+                width: ListView.view.width
+                height: 32
+                radius: theme.controlRadius
+                color: leafArea.containsMouse || ListView.isCurrentItem ? theme.line : "transparent"
+                FileIcon {
+                    x: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 18
+                    height: 18
+                    kind: "folder"
+                }
+                Label {
+                    x: 36
+                    width: parent.width - 44
+                    height: parent.height
+                    verticalAlignment: Text.AlignVCenter
+                    text: leaf.modelData
+                    elide: Text.ElideMiddle
+                    font.pixelSize: 13
+                    font.weight: leaf.here ? Font.Medium : Font.Normal
+                }
+                MouseArea {
+                    id: leafArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: branches.go(leaf.modelData)
+                }
+            }
+        }
+    }
+
+    DriftField {
         id: field
+        // The folder whose names Tab is waiting for.
+        property string folderWanted: ""
+        function complete(names) {
+            folderWanted = ""
+            const cut = text.lastIndexOf("/") + 1
+            const typed = text.slice(cut)
+            const fits = names.filter(n => n.toLowerCase().startsWith(typed.toLowerCase()))
+            if (fits.length === 0)
+                return
+            let common = fits[0]
+            for (const n of fits)
+                while (!n.toLowerCase().startsWith(common.toLowerCase()))
+                    common = common.slice(0, -1)
+            text = text.slice(0, cut) + common + (fits.length === 1 ? "/" : "")
+        }
+        inputName: "pathField"
         visible: root.editing
         anchors.fill: parent
-        anchors.leftMargin: 10
-        anchors.rightMargin: 10
-        verticalAlignment: TextInput.AlignVCenter
-        color: theme.foreground
-        selectionColor: theme.accent
-        selectedTextColor: theme.accentForeground
-        font.family: theme.monoFont
-        font.pixelSize: 13
-        clip: true
-        selectByMouse: true
+        mono: true
         onAccepted: {
             root.editing = false
             backend.goTo(text)
             root.finished()
         }
-        Keys.onEscapePressed: {
+        onEscaped: {
             root.editing = false
             root.finished()
         }
-        onActiveFocusChanged: if (!activeFocus) root.editing = false
+        onActiveChanged: if (!active) root.editing = false
+        input.Keys.onTabPressed: {
+            const cut = text.lastIndexOf("/")
+            if (cut < 0)
+                return
+            let folder = text.slice(0, cut) || "/"
+            if (folder.startsWith("~"))
+                folder = backend.placePath("home") + folder.slice(1)
+            folderWanted = folder
+            backend.listFolders(folder)
+        }
     }
 }
